@@ -1,0 +1,5 @@
+tcp_addr = "127.0.0.1:21203"
+metrics_port = 21318
+
+[routes]
+"/squall.optical.control.v1.SquallIrControl/" = "/sockets/squall-optical-control.sock"

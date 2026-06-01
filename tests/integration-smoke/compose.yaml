@@ -1,0 +1,56 @@
+services:
+  owp-fixture:
+    image: ${IRST_DEV_IMAGE}
+    network_mode: host
+    entrypoint: ["/workspace/build/irst-owp-fixture"]
+    command:
+      - --listen
+      - ${IR_SEARCH_SKILL_OWP_FIXTURE_LISTEN}
+      - --capture
+      - /captures/owp.jsonl
+      - --ready-file
+      - /captures/owp-ready
+    volumes:
+      - ${ARTIFACTS_DIR}:/captures:Z
+      - ${WORKSPACE_DIR}:/workspace:z
+      - build-cache:/workspace/build
+
+  squall-optical:
+    image: ${SQUALL_OPTICAL_IMAGE}
+    network_mode: host
+    entrypoint: ["/usr/local/bin/squall-optical"]
+    command: ["--config", "/config/optical.toml"]
+    volumes:
+      - ./config/optical.toml:/config/optical.toml:ro,Z
+      - backend-sockets:/sockets
+
+  couloir:
+    image: ${SQUALL_COULOIR_IMAGE}
+    network_mode: host
+    entrypoint: ["/usr/local/bin/couloir"]
+    command: ["--config", "/config/couloir.toml"]
+    volumes:
+      - ./config/couloir.toml:/config/couloir.toml:ro,Z
+      - backend-sockets:/sockets
+
+  ir-search-and-track:
+    image: ${IRST_DEV_IMAGE}
+    network_mode: host
+    entrypoint: ["/workspace/build/ir-search-and-track"]
+    environment:
+      IR_SEARCH_SKILL_MISSION_NAME: ${IR_SEARCH_SKILL_MISSION_NAME-mission}
+      IR_SEARCH_SKILL_LOG_LEVEL: ${IR_SEARCH_SKILL_LOG_LEVEL-debug}
+    command: ["--config", "/config/default.json"]
+    volumes:
+      - ${WORKSPACE_DIR}/config/default.json:/config/default.json:ro,Z
+      - ${WORKSPACE_DIR}/config/ir_mel_registry.json:/etc/ir-search-and-track/ir_mel_registry.json:ro,Z
+      - ${WORKSPACE_DIR}/config/provider.json:/etc/ir-search-and-track/provider.json:ro,Z
+      - ${IR_MEL_LIBRARY_PATH}:/usr/lib64/libir_mel.so:ro,Z
+      - ${WORKSPACE_DIR}:/workspace:z
+      - build-cache:/workspace/build
+
+volumes:
+  backend-sockets:
+  build-cache:
+    external: true
+    name: ${BUILD_VOL}

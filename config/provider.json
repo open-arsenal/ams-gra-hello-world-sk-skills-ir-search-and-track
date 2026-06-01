@@ -1,0 +1,6 @@
+{
+  "log_level": "info",
+  "client_id": "ir-search-and-track-skill",
+  "control_address": "127.0.0.1:21203",
+  "data_host": "127.0.0.1"
+}

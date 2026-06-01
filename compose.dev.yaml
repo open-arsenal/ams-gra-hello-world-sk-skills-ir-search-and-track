@@ -1,0 +1,25 @@
+# Dev overlay — uses builder image for local rebuild capability.
+#
+# Usage:
+#   podman-compose -f compose.yaml -f compose.dev.yaml up
+#   podman-compose -f compose.yaml -f compose.dev.yaml up --build
+
+services:
+  ir-search-and-track-skill:
+    build:
+      context: .
+      dockerfile: Containerfile
+      target: builder
+    image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track/builder:latest
+    volumes:
+      - .:/workspace:Z
+      - ir-search-and-track-build:/workspace/build
+      - ir-search-and-track-vcpkg-downloads:/opt/vcpkg/downloads
+      - ./config/ir_mel_registry.json:/etc/ir-search-and-track/ir_mel_registry.json:ro
+      - ./config/provider.json:/etc/ir-search-and-track/provider.json:ro
+    working_dir: /workspace
+    command: /workspace/build/ir-search-and-track --config /workspace/config/default.json
+
+volumes:
+  ir-search-and-track-build:
+  ir-search-and-track-vcpkg-downloads:

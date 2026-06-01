@@ -1,0 +1,53 @@
+control_socket_path = "/sockets/squall-optical-control.sock"
+metrics_port = 21316
+buffer_time_ms = 100
+min_pool_buffers = 1
+memory_limit_mb = 512
+shutdown_timeout = 5
+log_level = "debug"
+
+[health]
+address = "127.0.0.1"
+port = 21315
+
+[observability]
+name = "squall-optical"
+domain = "optical"
+
+[source]
+type = "ir_environment"
+format = "mono8"
+fps = 10.0
+horizontal_fov_deg = 45.0
+vertical_fov_deg = 30.0
+boresight_yaw_deg = 80.0
+boresight_pitch_deg = 0.0
+transmissivity_coefficient_per_km = 0.0
+sky_radiance = 0.0
+earth_radiance = 0.0
+target_radiance = 2000000000.0
+psf_sigma_pixels = 2.0
+noise_std_dev = 0.0
+
+[source.resolution]
+width = 64
+height = 64
+
+[inputs.dis]
+multicast_addr = "239.1.2.3"
+port = 21100
+exercise_id = 1
+multicast_iface = "127.0.0.1"
+
+[inputs.dis.ownship]
+site_id = 1
+application_id = 1
+entity_id = 1
+
+[copy]
+enabled = true
+
+[[sinks]]
+name = "dynamic-udp-0"
+type = "udp"
+destinations = []

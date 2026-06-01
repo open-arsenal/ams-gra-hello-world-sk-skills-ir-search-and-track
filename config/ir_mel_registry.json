@@ -1,0 +1,6 @@
+{
+  "1": {
+    "library": "/usr/lib64/libir_mel.so",
+    "config": "/etc/ir-search-and-track/provider.json"
+  }
+}

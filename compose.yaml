@@ -1,0 +1,17 @@
+# IR Search and Track default compose
+#
+# Runs the published IR Search and Track image. Local source builds use the
+# compose.build.yaml overlay via `make compose-build-up`.
+#
+# Host networking keeps Sleet multicast traffic and host-local Sleet endpoints
+# visible to the container.
+
+services:
+  ir-search-and-track-skill:
+    image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track:latest
+    container_name: ir-search-and-track-skill
+    restart: on-failure
+    environment:
+      IR_SEARCH_SKILL_NAMESPACE_UUID: ${IR_SEARCH_SKILL_NAMESPACE_UUID-507e1ce1-1111-4444-8888-507e1ce11111}
+      IR_SEARCH_SKILL_SLEET_BIND_PORT: ${IR_SEARCH_SKILL_SLEET_BIND_PORT-21402}
+    network_mode: host

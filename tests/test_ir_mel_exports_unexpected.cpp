@@ -1,0 +1,11 @@
+extern "C" void getControl() {}
+extern "C" void getAPI_Manager() {}
+extern "C" void getBuffer() {}
+extern "C" void createTrackChannel() {}
+extern "C" void createC2Channel() {}
+extern "C" void createHealthStatusChannel() {}
+extern "C" void createImageChannel() {}
+extern "C" void createInstrumentationChannel() {}
+extern "C" void createSchedulingChannel() {}
+extern "C" void createStackedImageChannel() {}
+extern "C" void createUnexpectedChannel() {}

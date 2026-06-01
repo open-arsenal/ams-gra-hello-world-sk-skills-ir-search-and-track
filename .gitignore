@@ -1,0 +1,16 @@
+build/
+.cache/
+tmp/
+.env
+.env.*
+!.env.example
+docs/api/
+THIRD_PARTY_LICENSES.html
+*.tar.gz
+ir-search-and-track-*-devkit/
+ir-search-and-track-*/
+sboms/
+debug-data/
+vendor/libs/libir_mel.so
+vendor/ams-interfaces/
+vendor/ams-libraries/

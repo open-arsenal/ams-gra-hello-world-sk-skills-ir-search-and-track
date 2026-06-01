@@ -1,0 +1,19 @@
+{
+  "name": "ir-search-and-track",
+  "version-string": "0.1.0",
+  "description": "Reference IR search-and-track detector for mono8 frames.",
+  "builtin-baseline": "56bb2411609227288b70117ead2c47585ba07713",
+  "dependencies": [
+    "boost-beast",
+    "boost-geometry",
+    "boost-ublas",
+    "boost-uuid",
+    "gtest",
+    "nlohmann-json",
+    "spdlog",
+    {
+      "name": "opencv4",
+      "default-features": false
+    }
+  ]
+}
