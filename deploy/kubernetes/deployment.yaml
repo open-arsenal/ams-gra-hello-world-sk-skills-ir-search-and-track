@@ -17,7 +17,6 @@ spec:
       labels:
         app: ir-search-and-track
     spec:
-      serviceAccountName: ir-search-and-track
       # Required for Sleet multicast traffic and host-local OWP/C2 endpoints.
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet

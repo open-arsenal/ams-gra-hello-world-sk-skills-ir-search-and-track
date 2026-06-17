@@ -10,7 +10,6 @@ components:
       - name: ir-search-and-track
         namespace: ir-search-and-track
         files:
-          - deploy/kubernetes/serviceaccount.yaml
           - deploy/kubernetes/configmap.yaml
           - deploy/kubernetes/deployment.yaml
     images:
