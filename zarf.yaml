@@ -1,0 +1,21 @@
+kind: ZarfPackageConfig
+metadata:
+  name: ir-search-and-track
+  version: "###ZARF_PKG_TMPL_VERSION###"
+
+constants:
+  - name: VERSION
+    value: "###ZARF_PKG_TMPL_VERSION###"
+
+components:
+  - name: ir-search-and-track
+    required: true
+    manifests:
+      - name: ir-search-and-track
+        namespace: ir-search-and-track
+        files:
+          - deploy/kubernetes/serviceaccount.yaml
+          - deploy/kubernetes/configmap.yaml
+          - deploy/kubernetes/deployment.yaml
+    images:
+      - registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track:###ZARF_PKG_TMPL_VERSION###
