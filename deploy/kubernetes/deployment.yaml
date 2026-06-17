@@ -26,7 +26,7 @@ spec:
         runAsNonRoot: true
       containers:
         - name: ir-search-and-track
-          image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track:latest
+          image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track:v2026.06.01
           imagePullPolicy: Always
           args:
             - --config
