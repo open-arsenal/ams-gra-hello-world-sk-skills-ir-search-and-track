@@ -26,7 +26,7 @@ CMD_AUDIT := test -f LICENSE && test -f README.md
 CMD_LICENSES := python3 scripts/generate_licenses.py
 CMD_DOCS := $(CMAKE_CONFIGURE) && cmake --build build --target docs
 
-SQUALL_MEL_VERSION ?= v2026.05.20
+SQUALL_MEL_VERSION ?= v2026.09.01
 SQUALL_MEL_REGISTRY ?= registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/sensors/squall
 SQUALL_OPTICAL_IMAGE ?= $(SQUALL_MEL_REGISTRY)/ir:$(SQUALL_MEL_VERSION)
 SQUALL_COULOIR_IMAGE ?= $(SQUALL_MEL_REGISTRY)/couloir:$(SQUALL_MEL_VERSION)
