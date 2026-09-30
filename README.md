@@ -62,7 +62,7 @@ make gate
 make integration-gate
 ```
 
-In CI, the pipeline downloads the integration implementation shared library (Squall) into `vendor/libs/libir_mel.so` during builder-image creation. Validation and runtime image packaging reuse that builder image, and runtime packaging checks that the required integration container images are available.
+CI resolves Squall relative to this skill's namespace (`${CI_PROJECT_NAMESPACE%/skills}/sensors/squall`) by default. Each native builder-image build downloads `libsquall_ir_mel-${SQUALL_MEL_VERSION}-el10-${ARCH}.so` from that project's generic package registry into `vendor/libs/libir_mel.so`. Runtime builds require Squall IR and Couloir images from `${CI_REGISTRY}` under the same project path, using the same `SQUALL_MEL_VERSION` tag for both amd64 and arm64. See [CI variables](docs/configuration.md#ci-variables) for project, registry, and image overrides.
 
 See [docs/architecture.md](docs/architecture.md) and [docs/configuration.md](docs/configuration.md) for build and validation details.
 

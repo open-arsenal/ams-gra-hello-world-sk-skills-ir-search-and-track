@@ -190,13 +190,27 @@ The Makefile supports the following build variables.
 | `SQUALL_MEL_PACKAGE_NAME` | `squall` | Generic package name used for integration release downloads. |
 | `SQUALL_MEL_PACKAGE_URL` | Derived from the package API URL, project, package name, and `SQUALL_MEL_VERSION` | Download URL for the integration `libsquall_ir_mel.so`. Local validation does not use this URL. |
 
+### CI variables
+
+The CI job shell resolves Squall relative to the skill's namespace. Package downloads and default prerequisite image references use the same Squall project and release. The local Makefile defaults are listed above.
+
+| Variable | Default | Description |
+|---|---|---|
+| `SQUALL_MEL_VERSION` | Project default in [`.gitlab-ci.yml`](../.gitlab-ci.yml) | Squall MEL package and prerequisite image version. |
+| `SQUALL_REPO_PATH` | `${CI_PROJECT_NAMESPACE%/skills}/sensors/squall` | Squall project path on the current GitLab server, used for package downloads and the default image registry prefix. |
+| `SQUALL_MEL_REGISTRY` | `${CI_REGISTRY}/<resolved Squall project path>` | Registry prefix for Squall prerequisite images. |
+| `SQUALL_OPTICAL_IMAGE` | `${SQUALL_MEL_REGISTRY}/ir:${SQUALL_MEL_VERSION}` | Squall IR image pulled during runtime image packaging. |
+| `SQUALL_COULOIR_IMAGE` | `${SQUALL_MEL_REGISTRY}/couloir:${SQUALL_MEL_VERSION}` | Squall Couloir image pulled during runtime image packaging. |
+
+Non-empty `SQUALL_REPO_PATH`, `SQUALL_MEL_REGISTRY`, `SQUALL_OPTICAL_IMAGE`, and `SQUALL_COULOIR_IMAGE` CI variables override their respective defaults. Explicit image references take precedence over references derived from the registry prefix. Both pulls select the job's `ARCH`; missing matching-architecture images fail the job without fallback images or tags.
+
 ### Integration release prerequisites
 
 The skill is agnostic to the specific MEL implementation, but integration testing uses the Squall implementation as its default integration. The default integration release version is `<version>`. That release must provide all assets used by integration validation and runtime packaging:
 
 * `libir_mel.so` (distributed by Squall as `libsquall_ir_mel.so`), staged locally at `vendor/libs/libir_mel.so` or downloaded by CI into the builder image at the same path.
-* `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/sensors/squall/ir:<version>`.
-* `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/sensors/squall/couloir:<version>`.
+* The Squall IR image selected by `SQUALL_OPTICAL_IMAGE`.
+* The Squall Couloir image selected by `SQUALL_COULOIR_IMAGE`.
 
 ### IR MEL artifact validation
 
