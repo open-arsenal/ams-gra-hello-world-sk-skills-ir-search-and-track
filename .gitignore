@@ -3,6 +3,7 @@ build/
 tmp/
 .env
 .env.*
+*.tar.zst
 !.env.example
 docs/api/
 THIRD_PARTY_LICENSES.html

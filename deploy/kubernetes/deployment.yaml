@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ir-search-and-track
+  labels:
+    app: ir-search-and-track
+spec:
+  # Host networking with fixed ports means only one instance per node can run
+  # without port conflicts. Scale replicas only across distinct nodes using
+  # pod anti-affinity or a DaemonSet instead.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ir-search-and-track
+  template:
+    metadata:
+      labels:
+        app: ir-search-and-track
+    spec:
+      # Required for Sleet multicast traffic and host-local OWP/C2 endpoints.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext:
+        runAsUser: 1000
+        runAsNonRoot: true
+      containers:
+        - name: ir-search-and-track
+          image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track:v2026.06.01
+          imagePullPolicy: Always
+          args:
+            - --config
+            - /etc/ir-search-and-track/config.json
+          env:
+            - name: IR_SEARCH_SKILL_NAMESPACE_UUID
+              value: "507e1ce1-1111-4444-8888-507e1ce11111"
+            - name: IR_SEARCH_SKILL_SLEET_BIND_PORT
+              value: "21402"
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: config
+              mountPath: /etc/ir-search-and-track
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: ir-search-and-track
+            items:
+              - key: config.json
+                path: config.json
+              - key: ir_mel_registry.json
+                path: ir_mel_registry.json
+              - key: provider.json
+                path: provider.json
