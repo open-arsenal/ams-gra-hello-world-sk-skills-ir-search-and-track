@@ -13,7 +13,7 @@ This document assesses the compliance of the `ir-search-and-track` component aga
 It acts as an AMS GRA Skill (AMS GRA Service MPU) deployed in a General Purpose Processor (GPP) environment.
 
 ## 3. Interfaces
-* **Message Exchange Layer (MEL)**: Consumes high-bandwidth imagery data via the AMS GRA IR MEL API (loaded dynamically at runtime).
+* **MFA Encapsulation Layer (MEL)**: Consumes high-bandwidth imagery data via the AMS GRA IR MEL API (loaded dynamically at runtime).
 * **Open Mission Systems (OMS)**: Communicates via LA-CAL WebSockets to publish `ObservationMeasurementReport` and `ServiceStatus` (represented as UCI `ServiceStatus` in this ecosystem) and subscribe to `PositionReport`.
 
 ## 4. GRA Requirements Table

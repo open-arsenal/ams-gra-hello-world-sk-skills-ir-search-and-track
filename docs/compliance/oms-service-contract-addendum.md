@@ -12,7 +12,7 @@ The `ir-search-and-track` component operates as an AMS GRA Skill. It bridges hig
 
 ## 3. AMS GRA Interfaces & Openness
 * **Transport**: The service utilizes the Abstract Service Bus (ASB) provided by the hosting platform, accessed via the OMS Critical Abstraction Layer (CAL). This interface is **Open**.
-* **Message Exchange Layer (MEL)**: The service consumes the internal AMS GRA IR MEL API for high-bandwidth imagery ingestion. This boundary is **Open** per the AMS GRA specification.
+* **MFA Encapsulation Layer (MEL)**: The service consumes the internal AMS GRA IR MEL API for high-bandwidth imagery ingestion. This boundary is **Open** per the AMS GRA specification.
 
 ## 4. OMS Addendum
 
@@ -34,5 +34,5 @@ The service acts as a Data Processor. It relies on `PositionReport` data from th
 * **Supply Chain Risks**: C++ dependencies are tracked and assessed during CI.
 
 ### 5.2. Application Security Testing
-* **Static Application Security Analysis (SAST)**: Enforced via CI pipeline linting and vulnerability checks (`container_scanning`, `kics-iac-sast`).
+* **Static Application Security Testing (SAST)**: Enforced via CI pipeline linting and vulnerability checks (`container_scanning`, `kics-iac-sast`).
 * **Dynamic Application Security Testing (DAST)**: Not Met - Formal DAST security tooling is not currently integrated into the CI pipeline.

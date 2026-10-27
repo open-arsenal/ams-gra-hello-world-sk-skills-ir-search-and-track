@@ -1,4 +1,4 @@
-# Dev overlay — uses builder image for local rebuild capability.
+# Dev overlay — uses dev image for local rebuild capability.
 #
 # Usage:
 #   podman-compose -f compose.yaml -f compose.dev.yaml up
@@ -9,8 +9,8 @@ services:
     build:
       context: .
       dockerfile: Containerfile
-      target: builder
-    image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track/builder:latest
+      target: dev
+    image: registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track/dev:latest
     volumes:
       - .:/workspace:Z
       - ir-search-and-track-build:/workspace/build

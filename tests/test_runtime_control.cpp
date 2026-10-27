@@ -54,3 +54,19 @@ TEST(RuntimeControlTest, StatusPeriodWaitHandlesStopNearPeriodExpiry) {
               std::future_status::ready);
   }
 }
+
+TEST(RuntimeControlTest, StopAndJoinTerminatesAndIsIdempotent) {
+  std::jthread worker([](std::stop_token stop_token) {
+    while (!stop_token.stop_requested()) {
+      std::this_thread::yield();
+    }
+  });
+
+  EXPECT_TRUE(worker.joinable());
+  EXPECT_NO_THROW(irst::stop_and_join(worker));
+  EXPECT_FALSE(worker.joinable());
+
+  // Verify non-joinable idempotency (prevents std::system_error in catch
+  // blocks)
+  EXPECT_NO_THROW(irst::stop_and_join(worker));
+}

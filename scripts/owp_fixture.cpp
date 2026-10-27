@@ -1,3 +1,5 @@
+#include "owp_fixture.hpp"
+
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
@@ -5,14 +7,12 @@
 #include <boost/beast/websocket.hpp>
 
 #include <cstdlib>
-#include <fstream>
-#include <mutex>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <vector>
 
 #include <spdlog/spdlog.h>
 
@@ -36,34 +36,6 @@ struct Args {
                                std::string_view prefix) noexcept {
   return value.size() >= prefix.size() &&
          value.substr(0U, prefix.size()) == prefix;
-}
-
-[[nodiscard]] std::string json_escape(std::string_view value) {
-  std::string output;
-  output.reserve(value.size());
-  for (const char ch : value) {
-    switch (ch) {
-    case '"':
-      output.append("\\\"");
-      break;
-    case '\\':
-      output.append("\\\\");
-      break;
-    case '\n':
-      output.append("\\n");
-      break;
-    case '\r':
-      output.append("\\r");
-      break;
-    case '\t':
-      output.append("\\t");
-      break;
-    default:
-      output.push_back(ch);
-      break;
-    }
-  }
-  return output;
 }
 
 [[nodiscard]] Args parse_args(int argc, char **argv) {
@@ -120,23 +92,7 @@ split_first(std::string_view value) {
           std::string{value.substr(space + 1U)}};
 }
 
-class CaptureFile {
-public:
-  explicit CaptureFile(std::string path) : path_(std::move(path)) {}
-
-  void append(std::string_view frame) {
-    std::lock_guard lock(mutex_);
-    std::ofstream output(path_, std::ios::app);
-    if (!output) {
-      throw std::runtime_error("failed to open capture file");
-    }
-    output << "{\"frame\":\"" << json_escape(frame) << "\"}\n";
-  }
-
-private:
-  std::string path_;
-  std::mutex mutex_;
-};
+using irst::CaptureFile;
 
 void write_ready_file(const std::string &path) {
   if (path.empty()) {
@@ -163,9 +119,10 @@ std::string read_text(websocket::stream<tcp::socket> &ws) {
   return beast::buffers_to_string(buffer.data());
 }
 
-void complete_init(websocket::stream<tcp::socket> &ws, CaptureFile &capture) {
+void complete_init(websocket::stream<tcp::socket> &ws,
+                   const std::shared_ptr<CaptureFile> &capture) {
   const std::string init_frame = read_text(ws);
-  capture.append(init_frame);
+  capture->append(init_frame);
   if (!starts_with(init_frame, "INIT ")) {
     write_text(ws, "-ERR expected INIT");
     throw std::runtime_error("expected INIT frame");
@@ -176,7 +133,7 @@ void complete_init(websocket::stream<tcp::socket> &ws, CaptureFile &capture) {
                  "\"system_label\":\"irst-smoke\"}");
 }
 
-void handle_session(tcp::socket socket, CaptureFile &capture) {
+void handle_session(tcp::socket socket, std::shared_ptr<CaptureFile> capture) {
   try {
     websocket::stream<tcp::socket> ws(std::move(socket));
     ws.set_option(websocket::stream_base::decorator(
@@ -188,7 +145,7 @@ void handle_session(tcp::socket socket, CaptureFile &capture) {
     complete_init(ws, capture);
     while (true) {
       const std::string frame = read_text(ws);
-      capture.append(frame);
+      capture->append(frame);
       if (starts_with(frame, "SUB ")) {
         const auto [subscription_id, rest] =
             split_first(frame.substr(std::string_view{"SUB "}.size()));
@@ -214,18 +171,15 @@ int main(int argc, char **argv) {
     const Args args = parse_args(argc, argv);
     net::io_context ioc;
     tcp::acceptor acceptor(ioc, parse_endpoint(args.listen));
-    CaptureFile capture(args.capture_path);
+    auto capture = std::make_shared<CaptureFile>(args.capture_path);
     write_ready_file(args.ready_path);
 
-    std::vector<std::thread> sessions;
     while (true) {
       tcp::socket socket(ioc);
       acceptor.accept(socket);
-      sessions.emplace_back(
-          [session_socket = std::move(socket), &capture]() mutable {
-            handle_session(std::move(session_socket), capture);
-          });
-      sessions.back().detach();
+      std::thread([session_socket = std::move(socket), capture]() mutable {
+        handle_session(std::move(session_socket), std::move(capture));
+      }).detach();
     }
   } catch (const std::exception &error) {
     spdlog::error("fatal: {}", error.what());

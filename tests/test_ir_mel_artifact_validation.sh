@@ -56,24 +56,14 @@ run_expect_failure "non-ELF file" "not a readable ELF" "$validator" "$not_elf"
 
 wrong_arch="$workdir/wrong-arch.so"
 cp "$valid_lib" "$wrong_arch"
-python3 - "$wrong_arch" <<'PY'
-import pathlib
-import platform
-import sys
-path = pathlib.Path(sys.argv[1])
-data = bytearray(path.read_bytes())
-# ELF e_machine is a little-endian 16-bit field at offset 18.
-machine = platform.machine()
-replacement = 0x3E if machine in {"aarch64", "arm64"} else 0xB7
-if machine in {"x86_64"}:
-    replacement = 0xB7
-elif machine in {"aarch64", "arm64"}:
-    replacement = 0x3E
-else:
-    replacement = 0xFFFF
-data[18:20] = replacement.to_bytes(2, "little")
-path.write_bytes(data)
-PY
+case "$(uname -m)" in
+    aarch64|arm64)
+        printf '\x3e\x00' | dd of="$wrong_arch" bs=1 seek=18 count=2 conv=notrunc status=none
+        ;;
+    *)
+        printf '\xb7\x00' | dd of="$wrong_arch" bs=1 seek=18 count=2 conv=notrunc status=none
+        ;;
+esac
 run_expect_failure "wrong architecture" "architecture mismatch" "$validator" "$wrong_arch"
 
 run_expect_failure "missing export" "Missing expected exports" "$validator" "$missing_export_lib"

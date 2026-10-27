@@ -18,8 +18,11 @@ ARCH="${3:?Usage: bundle.sh <runtime|devkit> <tag> <arch>}"
 COMMIT="${CI_COMMIT_SHA:-$(git rev-parse HEAD)}"
 SHORT_SHA="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD)}"
 PIPELINE_URL="${CI_PIPELINE_URL:-local}"
-REGISTRY="${CI_REGISTRY_IMAGE:-registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track}"
+CI_REGISTRY="${CI_REGISTRY:-registry.gitlab.com}"
+HELLO_WORLD_SK_NAMESPACE="${HELLO_WORLD_SK_NAMESPACE:-open-arsenal/ams-gra/hello-world-sk}"
+REGISTRY="${CI_REGISTRY_IMAGE:-${CI_REGISTRY}/${HELLO_WORLD_SK_NAMESPACE}/skills/ir-search-and-track}"
 CREATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+BUILDER_IMAGE_REF="${REGISTRY}/builder:${TAG}"
 
 if [[ "$VARIANT" != "runtime" && "$VARIANT" != "devkit" ]]; then
   echo "ERROR: variant must be 'runtime' or 'devkit', got '$VARIANT'" >&2
@@ -50,6 +53,73 @@ set_compose_image() {
   sed -i -E 's#^([[:space:]]*image:[[:space:]]*).*$#\1'"${image_ref}"'#' "$path"
 }
 
+extract_licenses() {
+  if [[ -f "THIRD_PARTY_LICENSES.html" ]]; then
+    return 0
+  fi
+
+  echo "Extracting THIRD_PARTY_LICENSES.html from ${BUILDER_IMAGE_REF}..."
+  local container_id=""
+
+  if ! container_id=$(buildah from --arch="${ARCH}" "${BUILDER_IMAGE_REF}"); then
+    echo "ERROR: failed to create extraction container from ${BUILDER_IMAGE_REF}" >&2
+    exit 1
+  fi
+
+  if buildah run "$container_id" test -f /build/THIRD_PARTY_LICENSES.html 2>/dev/null; then
+    if ! buildah run "$container_id" cat /build/THIRD_PARTY_LICENSES.html > THIRD_PARTY_LICENSES.html; then
+      buildah rm "$container_id" >/dev/null 2>&1 || true
+      echo "ERROR: failed to extract /build/THIRD_PARTY_LICENSES.html from ${BUILDER_IMAGE_REF}" >&2
+      exit 1
+    fi
+  else
+    if [[ -f "scripts/generate_licenses.py" ]]; then
+      buildah copy "$container_id" scripts/generate_licenses.py /build/scripts/generate_licenses.py >/dev/null 2>&1 || true
+    fi
+    if ! buildah run "$container_id" python3 scripts/generate_licenses.py; then
+      buildah rm "$container_id" >/dev/null 2>&1 || true
+      echo "ERROR: failed to generate THIRD_PARTY_LICENSES.html in ${BUILDER_IMAGE_REF}" >&2
+      exit 1
+    fi
+    if ! buildah run "$container_id" cat /build/THIRD_PARTY_LICENSES.html > THIRD_PARTY_LICENSES.html; then
+      buildah rm "$container_id" >/dev/null 2>&1 || true
+      echo "ERROR: failed to extract generated /build/THIRD_PARTY_LICENSES.html from ${BUILDER_IMAGE_REF}" >&2
+      exit 1
+    fi
+  fi
+
+  buildah rm "$container_id" >/dev/null 2>&1 || true
+}
+
+extract_docs() {
+  if [[ -d "docs/api" ]]; then
+    return 0
+  fi
+
+  echo "Extracting docs/api from ${BUILDER_IMAGE_REF}..."
+  local container_id=""
+
+  if ! container_id=$(buildah from --arch="${ARCH}" "${BUILDER_IMAGE_REF}"); then
+    echo "WARNING: failed to create extraction container from ${BUILDER_IMAGE_REF}" >&2
+    return 0
+  fi
+
+  if ! buildah run "$container_id" test -d /build/docs/api 2>/dev/null; then
+    buildah run "$container_id" cmake --build /build/build --target docs >/dev/null 2>&1 || true
+  fi
+
+  if buildah run "$container_id" test -d /build/docs/api 2>/dev/null; then
+    mkdir -p docs/api
+    if ! buildah run "$container_id" tar cf - -C /build/docs/api . | tar xf - -C docs/api; then
+      echo "WARNING: failed to extract docs/api from ${BUILDER_IMAGE_REF}" >&2
+    fi
+  else
+    echo "WARNING: docs/api could not be generated or found in ${BUILDER_IMAGE_REF}" >&2
+  fi
+
+  buildah rm "$container_id" >/dev/null 2>&1 || true
+}
+
 # Clean
 rm -rf "$BUNDLE_DIR" "$OUTPUT"
 mkdir -p "${BUNDLE_DIR}/images"
@@ -72,20 +142,28 @@ cp -r config "${BUNDLE_DIR}/config"
 # ── Extract native binaries into bundle ───────────────────────────────────────
 echo "Extracting native binaries into ${BUNDLE_DIR}/bin..."
 mkdir -p "${BUNDLE_DIR}/bin"
-CTR=$(buildah from --arch="${ARCH}" "${REGISTRY}/builder:${TAG}")
+CTR=$(buildah from --arch="${ARCH}" "${BUILDER_IMAGE_REF}")
 buildah run "$CTR" cat /build/build/${PROJECT} > "${BUNDLE_DIR}/bin/${PROJECT}"
-buildah rm "$CTR"
+if buildah run "$CTR" test -f /build/build/ir-mel-dlopen-smoke 2>/dev/null; then
+  buildah run "$CTR" cat /build/build/ir-mel-dlopen-smoke > "${BUNDLE_DIR}/bin/ir-mel-dlopen-smoke"
+  chmod +x "${BUNDLE_DIR}/bin/ir-mel-dlopen-smoke"
+fi
+buildah rm "$CTR" >/dev/null 2>&1 || true
 chmod +x "${BUNDLE_DIR}/bin/${PROJECT}"
 
 # ── Assemble LICENSE/LICENSES/ and sboms/ directories ─────────────────────────
 mkdir -p "${BUNDLE_DIR}/LICENSES" "${BUNDLE_DIR}/sboms"
 
+extract_licenses
+
 # Required contract files
 require_file LICENSE
+require_file INTENT.md
 require_file THIRD_PARTY_LICENSES.html
 
 # Project license and licensing intent at top-level
 cp LICENSE "${BUNDLE_DIR}/LICENSE"
+cp INTENT.md "${BUNDLE_DIR}/INTENT.md"
 
 # Non-package-manager dependency licenses (if any exist)
 if [ -d LICENSES ] && [ "$(ls -A LICENSES 2>/dev/null)" ]; then
@@ -98,10 +176,16 @@ fi
 cp THIRD_PARTY_LICENSES.html "${BUNDLE_DIR}/LICENSES/THIRD_PARTY_LICENSES.html"
 
 # CycloneDX SBOMs (generated by CI sbom stage)
+if [[ ! -f sbom-runtime.cdx.json && -f "sbom-runtime-${ARCH}.cdx.json" ]]; then
+  cp -f "sbom-runtime-${ARCH}.cdx.json" sbom-runtime.cdx.json
+fi
 require_file sbom-runtime.cdx.json
 cp sbom-runtime.cdx.json "${BUNDLE_DIR}/sboms/${PROJECT}-${TAG}-runtime.cdx.json"
 
 if [[ "$VARIANT" == "devkit" ]]; then
+  if [[ ! -f sbom-builder.cdx.json && -f "sbom-builder-${ARCH}.cdx.json" ]]; then
+    cp -f "sbom-builder-${ARCH}.cdx.json" sbom-builder.cdx.json
+  fi
   require_file sbom-builder.cdx.json
   cp sbom-builder.cdx.json "${BUNDLE_DIR}/sboms/${PROJECT}-${TAG}-builder.cdx.json"
 fi
@@ -113,6 +197,7 @@ if [[ "$VARIANT" == "devkit" ]]; then
   git archive --format=tar --prefix="${PROJECT}-${TAG}-src/" HEAD \
     | gzip -n > "${BUNDLE_DIR}/source/${PROJECT}-${TAG}-src.tar.gz"
 
+  extract_docs
   if [ -d "docs/api" ]; then
     echo "Archiving API docs..."
     mkdir -p "${BUNDLE_DIR}/docs"
@@ -123,6 +208,9 @@ if [[ "$VARIANT" == "devkit" ]]; then
 
   cp compose.build.yaml "${BUNDLE_DIR}/compose.build.yaml"
   set_compose_image "${BUNDLE_DIR}/compose.build.yaml" "${REGISTRY}:${TAG}"
+
+  cp compose.dev.yaml "${BUNDLE_DIR}/compose.dev.yaml"
+  set_compose_image "${BUNDLE_DIR}/compose.dev.yaml" "${BUILDER_IMAGE_REF}"
 fi
 
 # ── Generate manifest.json ────────────────────────────────────────────────────

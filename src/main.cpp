@@ -154,12 +154,14 @@ void try_publish_degraded_status(
     std::chrono::steady_clock::time_point runtime_started_at,
     std::string_view reason) noexcept {
   try {
-    spdlog::warn("Publishing ServiceStatus state=DEGRADED reason={}", reason);
+    spdlog::warn("Publishing ServiceStatus state=DEGRADED reason={}",
+                 irst::sanitize_log_field(reason));
     publish_status(c2_client, mission_uuid, mission_label, system_uuid,
                    service_uuid, schema_version, service_name,
                    runtime_started_at, "DEGRADED");
   } catch (const std::exception &error) {
-    spdlog::warn("failed to publish degraded ServiceStatus: {}", error.what());
+    spdlog::warn("failed to publish degraded ServiceStatus: {}",
+                 irst::sanitize_log_field(error.what()));
   }
 }
 
@@ -263,8 +265,8 @@ void run_runtime_once(const irst::AppConfig &config) {
     }
     runtime_failure.rethrow_if_set();
   } catch (const std::exception &error) {
-    status_thread.request_stop();
-    receive_thread.request_stop();
+    irst::stop_and_join(status_thread);
+    irst::stop_and_join(receive_thread);
     try_publish_degraded_status(c2_client, mission_uuid, config.mission_name,
                                 system_uuid, service_uuid,
                                 config.c2.schema_version, config.service_name,
@@ -274,8 +276,8 @@ void run_runtime_once(const irst::AppConfig &config) {
     irst::release_started_ir_mel(ir_mel);
     throw;
   } catch (...) {
-    status_thread.request_stop();
-    receive_thread.request_stop();
+    irst::stop_and_join(status_thread);
+    irst::stop_and_join(receive_thread);
     try_publish_degraded_status(c2_client, mission_uuid, config.mission_name,
                                 system_uuid, service_uuid,
                                 config.c2.schema_version, config.service_name,
@@ -300,13 +302,16 @@ int main(int argc, const char *const argv[]) {
       try {
         run_runtime_once(config);
       } catch (const irst::IrMelFatalStartupError &error) {
-        spdlog::error("fatal IR MEL startup error: {}", error.what());
+        spdlog::error("fatal IR MEL startup error: {}",
+                      irst::sanitize_log_field(error.what()));
         throw;
       } catch (const irst::IrMelControlPathError &error) {
-        spdlog::error("fatal IR MEL control-path error: {}", error.what());
+        spdlog::error("fatal IR MEL control-path error: {}",
+                      irst::sanitize_log_field(error.what()));
         throw;
       } catch (const std::exception &error) {
-        spdlog::warn("runtime error: {}; retrying in {}s", error.what(),
+        spdlog::warn("runtime error: {}; retrying in {}s",
+                     irst::sanitize_log_field(error.what()),
                      kRuntimeRetryDelay.count());
         std::this_thread::sleep_for(kRuntimeRetryDelay);
       } catch (...) {
@@ -316,10 +321,10 @@ int main(int argc, const char *const argv[]) {
       }
     }
   } catch (const std::invalid_argument &error) {
-    spdlog::error("{}", error.what());
+    spdlog::error("{}", irst::sanitize_log_field(error.what()));
     return 2;
   } catch (const std::exception &error) {
-    spdlog::error("startup error: {}", error.what());
+    spdlog::error("startup error: {}", irst::sanitize_log_field(error.what()));
     return 1;
   }
 }

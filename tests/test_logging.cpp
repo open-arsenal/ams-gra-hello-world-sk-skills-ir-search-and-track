@@ -106,3 +106,29 @@ TEST_F(LoggingTest, AppliesDebugFrameDirectoryOverride) {
   EXPECT_EQ(irst::debug_frame_directory(),
             std::filesystem::path("/tmp/irst-debug-frames"));
 }
+
+TEST_F(LoggingTest, SanitizeLogFieldLeavesCleanStringUnchanged) {
+  EXPECT_EQ(irst::sanitize_log_field(""), "");
+  EXPECT_EQ(irst::sanitize_log_field("simple error message"),
+            "simple error message");
+  EXPECT_EQ(irst::sanitize_log_field("status=OPERATE 1234"),
+            "status=OPERATE 1234");
+}
+
+TEST_F(LoggingTest, SanitizeLogFieldEscapesLineBreaksAndControlCharacters) {
+  EXPECT_EQ(
+      irst::sanitize_log_field("error: connection lost\r\nstate=DEGRADED\n"),
+      "error: connection lost\\r\\nstate=DEGRADED\\n");
+  EXPECT_EQ(irst::sanitize_log_field("line1\nline2"), "line1\\nline2");
+  EXPECT_EQ(irst::sanitize_log_field("line1\rline2"), "line1\\rline2");
+  EXPECT_EQ(irst::sanitize_log_field("col1\tcol2"), "col1\\tcol2");
+
+  const std::string_view input_with_controls{"pre\x1b[31mcolor\0null\x7fpost",
+                                             23};
+  const std::string expected = "pre\\x1b[31mcolor\\x00null\\x7fpost";
+  EXPECT_EQ(irst::sanitize_log_field(input_with_controls), expected);
+
+  // UTF-8 multibyte characters should remain intact without line breaks
+  EXPECT_EQ(irst::sanitize_log_field("sensor: café temp=25°C"),
+            "sensor: café temp=25°C");
+}

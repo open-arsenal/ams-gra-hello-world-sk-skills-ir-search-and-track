@@ -1,8 +1,14 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
+#include <string_view>
 
 namespace irst {
+
+/// Normalizes control characters and translates line-breaking characters into
+/// escaped literals.
+[[nodiscard]] std::string sanitize_log_field(std::string_view input);
 
 /// Configures process logging from environment variables.
 void configure_logging_from_environment();

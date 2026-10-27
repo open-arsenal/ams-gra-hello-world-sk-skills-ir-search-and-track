@@ -65,14 +65,11 @@ if [ ! -s "$lib" ]; then
     exit 1
 fi
 
-if ! readelf -h "$lib" >/tmp/ir_mel_readelf_header.$$ 2>/tmp/ir_mel_readelf_error.$$; then
+if ! header=$(readelf -h "$lib" 2>/dev/null); then
     echo "ERROR: GRA IR MEL library is not a readable ELF shared object: $lib" >&2
-    cat /tmp/ir_mel_readelf_error.$$ >&2 || true
-    rm -f /tmp/ir_mel_readelf_header.$$ /tmp/ir_mel_readelf_error.$$
+    readelf -h "$lib" >&2 || true
     exit 1
 fi
-header=$(cat /tmp/ir_mel_readelf_header.$$)
-rm -f /tmp/ir_mel_readelf_header.$$ /tmp/ir_mel_readelf_error.$$
 
 if ! printf '%s\n' "$header" | grep -Eq 'Type:[[:space:]]+DYN \(Shared object file\)'; then
     echo "ERROR: GRA IR MEL artifact is not an ELF shared object: $lib" >&2

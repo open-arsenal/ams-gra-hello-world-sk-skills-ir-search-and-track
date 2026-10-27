@@ -284,6 +284,7 @@ add_executable(detector_tests
     tests/test_ir_mel_buffer_pool.cpp
     tests/test_ir_mel_loader.cpp
     tests/test_logging.cpp
+    tests/test_owp_fixture.cpp
     tests/test_queued_image.cpp
     tests/test_runtime_control.cpp
 )

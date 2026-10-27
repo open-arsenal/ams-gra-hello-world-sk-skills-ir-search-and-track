@@ -352,6 +352,63 @@ TEST(C2IdentifierTest, ValidatesOwpIdentifierGrammar) {
   EXPECT_FALSE(irst::is_owp_identifier(std::string{"caf\xC3\xA9"}));
 }
 
+TEST(C2ValidationTest, ValidatesUuidGrammar) {
+  EXPECT_TRUE(irst::is_valid_uuid("550e8400-e29b-41d4-a716-446655440000"));
+  EXPECT_TRUE(irst::is_valid_uuid("00000000-0000-0000-0000-000000000000"));
+  EXPECT_TRUE(irst::is_valid_uuid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"));
+  EXPECT_TRUE(irst::is_valid_uuid("12345678-9abc-def0-1234-56789abcdef0"));
+
+  EXPECT_FALSE(irst::is_valid_uuid(""));
+  EXPECT_FALSE(irst::is_valid_uuid("not-a-uuid"));
+  EXPECT_FALSE(irst::is_valid_uuid("550e8400-e29b-41d4-a716-44665544000"));
+  EXPECT_FALSE(irst::is_valid_uuid("550e8400-e29b-41d4-a716-4466554400000"));
+  EXPECT_FALSE(irst::is_valid_uuid("550e8400_e29b_41d4_a716_446655440000"));
+  EXPECT_FALSE(irst::is_valid_uuid("550e8400-e29b-41d4-a716-44665544000g"));
+  EXPECT_FALSE(irst::is_valid_uuid("550e8400-e29b-41d4-a716-44665544000z"));
+}
+
+TEST(C2ValidationTest, ValidatesUciTimestampGrammar) {
+  EXPECT_TRUE(irst::is_valid_uci_timestamp("2026-01-01T00:00:00Z"));
+  EXPECT_TRUE(irst::is_valid_uci_timestamp("2026-12-31T23:59:59Z"));
+  EXPECT_TRUE(irst::is_valid_uci_timestamp("2026-06-15T12:30:45.123Z"));
+  EXPECT_TRUE(irst::is_valid_uci_timestamp("2026-06-15T12:30:45.123456Z"));
+
+  EXPECT_FALSE(irst::is_valid_uci_timestamp(""));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("nonsenseZ"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T00:00:00"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T00:00:00+05:00"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01 00:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026/01/01T00:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-13-01T00:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-00-01T00:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-32T00:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-00T00:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T24:00:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T00:60:00Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T00:00:61Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T00:00:00.Z"));
+  EXPECT_FALSE(irst::is_valid_uci_timestamp("2026-01-01T00:00:00.abcZ"));
+}
+
+TEST(C2ValidationTest, NormalizesAndStripsExcessSubtreesFromPositionReport) {
+  const auto raw = nlohmann::json::parse(kPositionReport);
+  const nlohmann::json normalized = irst::normalize_position_report(raw);
+
+  const auto &report = normalized.at("PositionReport");
+  EXPECT_FALSE(report.contains("SecurityInformation"));
+  EXPECT_FALSE(report.contains("MessageHeader"));
+  EXPECT_FALSE(report.at("MessageData").contains("Source"));
+  EXPECT_EQ(
+      report.at("MessageData").at("SystemID").at("UUID").get<std::string>(),
+      "550e8400-e29b-41d4-a716-446655440000");
+  EXPECT_EQ(report.at("MessageData")
+                .at("InertialState")
+                .at("Position")
+                .at("Latitude")
+                .get<double>(),
+            1.0);
+}
+
 TEST(ObservationMeasurementReportBuilderTest,
      BuildsMinimalUciObservationMeasurementReport) {
   const auto report = irst::make_minimal_observation_measurement_report(
@@ -448,6 +505,9 @@ TEST(SleetClientTest, ConnectsSubscribesAndCachesPositionReport) {
   EXPECT_TRUE(client.receive_once());
   const auto latest = client.latest_position_report();
   ASSERT_TRUE(latest.has_value());
+  EXPECT_FALSE(latest->at("PositionReport").contains("SecurityInformation"));
+  EXPECT_FALSE(
+      latest->at("PositionReport").at("MessageData").contains("Source"));
   EXPECT_EQ(latest->at("PositionReport")
                 .at("MessageData")
                 .at("InertialState")
@@ -1022,7 +1082,51 @@ TEST(ObservationMeasurementReportBuilderTest,
 
   position_report = nlohmann::json::parse(kPositionReport);
   position_report["PositionReport"]["MessageData"]["InertialState"]["Position"]
+                 ["Timestamp"] = "nonsenseZ";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["InertialState"]["Position"]
+                 ["Timestamp"] = "2026-01-01T00:00:00";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["InertialState"]["Position"]
+                 ["Timestamp"] = "2026-01-01T00:00:00+05:00";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["InertialState"]["Position"]
+                 ["Timestamp"] = "2026-99-99T99:99:99Z";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["InertialState"]["Position"]
                  ["Altitude"] = "3000";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["SystemID"] =
+      nlohmann::json::object();
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["SystemID"]["UUID"] = "";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["SystemID"]["UUID"] =
+      "not-a-uuid";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["SystemID"]["UUID"] =
+      "550e8400-e29b-41d4-a716-44665544000";
+  expect_rejected_position(position_report);
+
+  position_report = nlohmann::json::parse(kPositionReport);
+  position_report["PositionReport"]["MessageData"]["SystemID"]["UUID"] =
+      "550e8400-e29b-41d4-a716-44665544000z";
   expect_rejected_position(position_report);
 }
 

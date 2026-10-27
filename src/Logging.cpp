@@ -31,6 +31,39 @@ parse_log_level(std::string_view value) {
 
 } // namespace
 
+std::string sanitize_log_field(std::string_view input) {
+  std::string output;
+  output.reserve(input.size());
+
+  constexpr char kHexDigits[] = "0123456789abcdef";
+
+  for (const char c : input) {
+    const auto uc = static_cast<unsigned char>(c);
+    switch (c) {
+    case '\n':
+      output.append("\\n");
+      break;
+    case '\r':
+      output.append("\\r");
+      break;
+    case '\t':
+      output.append("\\t");
+      break;
+    default:
+      if (uc < 0x20 || uc == 0x7F) {
+        output.append("\\x");
+        output.push_back(kHexDigits[(uc >> 4) & 0x0F]);
+        output.push_back(kHexDigits[uc & 0x0F]);
+      } else {
+        output.push_back(c);
+      }
+      break;
+    }
+  }
+
+  return output;
+}
+
 void configure_logging_from_environment() {
   spdlog::level::level_enum level = spdlog::level::info;
   if (const char *value = std::getenv(kLogLevelEnv); value != nullptr) {

@@ -19,4 +19,11 @@ bool wait_for_status_period(std::stop_token stop_token,
   return !stop_token.stop_requested();
 }
 
+void stop_and_join(std::jthread &thread) {
+  thread.request_stop();
+  if (thread.joinable()) {
+    thread.join();
+  }
+}
+
 } // namespace irst
