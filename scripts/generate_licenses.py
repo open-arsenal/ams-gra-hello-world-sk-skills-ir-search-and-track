@@ -9,11 +9,25 @@ def main():
         "<h1>Third Party Licenses</h1>"
     ]
     
-    # Check vcpkg
-    vcpkg_packages = glob.glob("/opt/vcpkg/packages/*/share/*/copyright")
+    # Check vcpkg installed directories and package staging
+    patterns = [
+        "/build/vcpkg_installed/*/share/*/copyright",
+        "build/vcpkg_installed/*/share/*/copyright",
+        "/opt/vcpkg/installed/*/share/*/copyright",
+        "/opt/vcpkg/packages/*/share/*/copyright",
+    ]
+
+    vcpkg_packages = []
+    for pat in patterns:
+        vcpkg_packages.extend(glob.glob(pat))
+
     packages = []
+    seen = set()
     for cp in vcpkg_packages:
-        pkg_name = cp.split("/")[-3].split("_")[0]
+        pkg_name = os.path.basename(os.path.dirname(cp))
+        if pkg_name in seen:
+            continue
+        seen.add(pkg_name)
         with open(cp, "r", encoding="utf-8", errors="replace") as f:
             content = f.read()
         packages.append((pkg_name, content))

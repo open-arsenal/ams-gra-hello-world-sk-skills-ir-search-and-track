@@ -4,9 +4,9 @@
 [![Pipeline Status](https://img.shields.io/gitlab/pipeline-status/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track?branch=main)](https://gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track/-/pipelines)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-> An AMS-GRA compliant C++ reference skill for detecting bright point targets in mono8 infrared frames, mapping detections to fixed-FOV line-of-sight angles, and publishing UCI `ObservationMeasurementReport` messages. 
+> An AMS GRA compliant C++ reference skill for detecting bright point targets in mono8 infrared frames, mapping detections to fixed-FOV line-of-sight angles, and publishing UCI `ObservationMeasurementReport` messages. 
 
-This skill integrates against the Avionics/Mission Systems Government Reference Architecture (AMS-GRA) IR Mission Equipment Location (MEL) Interface Description Document (IDD) to receive hardware-accelerated video frames and execute hardware mode commands.
+This skill integrates against the Agile Mission Suite Government Reference Architecture (AMS GRA) IR MFA Encapsulation Layer (MEL) Interface Description Document (IDD) to receive hardware-accelerated video frames and execute hardware mode commands.
 
 ## Quick Start
 
@@ -27,31 +27,39 @@ podman run --rm --network host -v "$PWD/config/default.json:/config.json:ro" \
   --config /config.json
 ```
 
-### Local source build
+## Supported Development Paths
 
-Local builds require an AMS GRA IR MEL release artifact. The skill integrates against the generic MEL interface, but the integration testing environment uses the Squall implementation as the default example. The default integration release version is `<version>`, and that release must include:
+This repository adopts the Unified Makefile Contract (`CONTAINER ?= 0`) and supports four development workflows:
 
-- `libir_mel.so` (distributed by Squall as `libsquall_ir_mel.so`, which should be saved locally as `libir_mel.so`)
-- `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/sensors/squall/ir:<version>`
-- `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/sensors/squall/couloir:<version>`
-
-Stage the shared library at the canonical build-context path before building or validating:
-
+### 1. Direct Host Execution (Default)
+Run validation and builds directly on the host using the local C++20 / CMake toolchain:
 ```bash
-mkdir -p vendor/libs
-cp /path/to/libir_mel.so vendor/libs/libir_mel.so
-make compose-build-up
+make check       # Format check (clang-format) and CMake build check
+make test        # Run unit and integration test suite via ctest
+make gate-fast   # Fast iteration loop (check-fast + test-fast)
+make gate        # Full validation gate (check + test + audit)
+make build       # Compile ir-search-and-track binaries
+```
+*Note: AMS interface dependencies in `vendor/ams-interfaces/` and the IR MEL runtime library at `vendor/libs/libir_mel.so` are automatically resolved from your local workspace (`../../interfaces`, `../../libraries`, `../../sensors/squall`) or container image cache via `make ensure-interfaces`.*
+
+### 2. Containerized Development (`CONTAINER=1`)
+Wrap execution in a development container via Podman without installing local C++ or vcpkg tooling:
+```bash
+export CONTAINER=1
+make gate-fast   # Executes check-fast and test-fast inside ir-search-and-track-dev container
+make gate        # Executes full validation gate inside container
 ```
 
-### Host build
-
-Host builds require CMake, Ninja, a C++20 compiler, and vcpkg. Set `VCPKG_ROOT` if vcpkg is not installed at `/opt/vcpkg`. Place `libir_mel.so` at `vendor/libs/libir_mel.so` as described above.
-
+### 3. Container Image Assembly
+Build the multi-stage container images locally:
 ```bash
-VCPKG_ROOT=/path/to/vcpkg make host-build
-./build/ir-search-and-track --config config/default.json
+make build-runtime-image    # Build minimal production runtime image (ir-search-and-track:latest)
+make build-builder-image    # Build builder and dev images (ir-search-and-track-builder:latest, ir-search-and-track-dev:latest)
+make image                  # Alias to build-runtime-image
 ```
 
+### 4. Devcontainer Integration
+Open in VS Code Dev Containers or any OCI-compliant devcontainer CLI (`.devcontainer/devcontainer.json` targets the `dev` stage in `Containerfile`).
 ### Development validation
 
 `make gate-fast` and `make gate` run source-mounted fast and full foundational build/test checks, respectively. `make integration-gate` also runs the compose-backed smoke test, so the integration optical and Couloir images (e.g., Squall) for `<version>` must already exist in the local container image store. Local validation does not download package files or pull container images.
@@ -62,7 +70,7 @@ make gate
 make integration-gate
 ```
 
-CI resolves Squall relative to this skill's namespace (`${CI_PROJECT_NAMESPACE%/skills}/sensors/squall`) by default. Each native builder-image build downloads `libsquall_ir_mel-${SQUALL_MEL_VERSION}-el10-${ARCH}.so` from that project's generic package registry into `vendor/libs/libir_mel.so`. Runtime builds require Squall IR and Couloir images from `${CI_REGISTRY}` under the same project path, using the same `SQUALL_MEL_VERSION` tag for both amd64 and arm64. See [CI variables](docs/configuration.md#ci-variables) for project, registry, and image overrides.
+CI resolves Squall under `${HELLO_WORLD_SK_NAMESPACE}/sensors/squall` by default. Each native builder-image build downloads `libsquall_ir_mel-${SQUALL_MEL_VERSION}-el10-${ARCH}.so` from that project's generic package registry into `vendor/libs/libir_mel.so`. Runtime builds require Squall IR and Couloir images from `${CI_REGISTRY}` under the same project path, using the same `SQUALL_MEL_VERSION` tag for both amd64 and arm64. See [CI variables](docs/configuration.md#ci-variables) for project, registry, and image overrides.
 
 See [docs/architecture.md](docs/architecture.md) and [docs/configuration.md](docs/configuration.md) for build and validation details.
 
@@ -86,7 +94,7 @@ See [docs/architecture.md](docs/architecture.md) for component details and [docs
 - OpenCV detector for Mono8 `CV_8UC1` frames sized by the IR MEL frame header.
 - Row-mean background subtraction, thresholding, connected components, and weighted centroid extraction.
 - Fixed-FOV pixel-to-angle mapping with radians output.
-- Mono8 infrared frame ingestion through the AMS-GRA compliant IR MEL runtime interface.
+- Mono8 infrared frame ingestion through the AMS GRA compliant IR MEL runtime interface.
 - UCI/OWP Sleet C2 client for `PositionReport` subscription and `ObservationMeasurementReport` publication.
 - Runtime pipeline that publishes angle-only LOS measurements using cached `PositionReport` reference kinematics.
 - GoogleTest coverage for target detection, frame ingestion, angle mapping, config parsing, C2 protocol behavior, application integration, and input validation.

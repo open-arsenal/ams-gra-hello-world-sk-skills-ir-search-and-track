@@ -201,7 +201,8 @@ void maybe_write_debug_frame(const cv::Mat &frame) {
     g_debug_frame_dump_state.last_write = now;
     spdlog::trace("Wrote debug IR frame: {}", output_path.string());
   } catch (const std::exception &error) {
-    spdlog::warn("failed to write debug IR frame: {}", error.what());
+    spdlog::warn("failed to write debug IR frame: {}",
+                 sanitize_log_field(error.what()));
   }
 }
 

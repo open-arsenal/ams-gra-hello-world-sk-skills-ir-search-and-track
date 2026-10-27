@@ -78,6 +78,19 @@ public:
 /// Returns true when a string matches the OWP identifier grammar.
 [[nodiscard]] bool is_owp_identifier(std::string_view value) noexcept;
 
+/// Returns true when a string matches the RFC 4122 36-character hyphenated UUID
+/// representation.
+[[nodiscard]] bool is_valid_uuid(std::string_view uuid_str) noexcept;
+
+/// Returns true when a string matches the UCI Zulu xs:dateTime format
+/// (YYYY-MM-DDTHH:MM:SS[.s+]Z).
+[[nodiscard]] bool is_valid_uci_timestamp(std::string_view timestamp) noexcept;
+
+/// Normalizes and extracts validated SystemID and Position kinematics from a
+/// PositionReport, discarding unconsumed subtrees and fields.
+[[nodiscard]] nlohmann::json
+normalize_position_report(const nlohmann::json &position_report);
+
 /// Validates Sleet client settings without opening a network connection.
 void validate_sleet_client_config(const SleetClientConfig &config);
 

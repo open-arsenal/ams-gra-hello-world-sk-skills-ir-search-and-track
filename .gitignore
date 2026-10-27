@@ -14,3 +14,5 @@ debug-data/
 vendor/libs/libir_mel.so
 vendor/ams-interfaces/
 vendor/ams-libraries/
+__pycache__/
+*.pyc

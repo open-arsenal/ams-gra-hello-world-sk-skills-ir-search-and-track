@@ -180,12 +180,15 @@ The Makefile supports the following build variables.
 | `IMAGE_NAME` | `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track` | Runtime image repository name. |
 | `TAG` | `latest` outside CI; commit SHA in CI | Runtime and builder image tag. |
 | `COMPOSE` | `podman-compose` | Compose command used by `make compose-up`, `make compose-build-up`, and `make compose-dev-up`. |
+| `CI_SERVER_FQDN` | `gitlab.com` | GitLab server FQDN used to derive `CI_API_V4_URL` and dependency clone URLs. |
+| `CI_REGISTRY` | `registry.gitlab.com` | Container registry host used to derive `SQUALL_MEL_REGISTRY`. |
+| `HELLO_WORLD_SK_NAMESPACE` | `open-arsenal/ams-gra/hello-world-sk` | Root HWSK namespace used to derive Squall registry, package project, and dependency clone paths. |
 | `SQUALL_MEL_VERSION` | `<version>` | Integration release version used to derive package and image references. |
-| `SQUALL_MEL_REGISTRY` | `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/sensors/squall` | Registry namespace used for integration image references (defaults to Squall). |
+| `SQUALL_MEL_REGISTRY` | `$(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/sensors/squall` | Registry namespace used for integration image references (defaults to Squall). |
 | `SQUALL_OPTICAL_IMAGE` | `$(SQUALL_MEL_REGISTRY)/ir:$(SQUALL_MEL_VERSION)` | Optical image reference for integration environments. Local validation does not pull this image. |
 | `SQUALL_COULOIR_IMAGE` | `$(SQUALL_MEL_REGISTRY)/couloir:$(SQUALL_MEL_VERSION)` | Couloir image reference for integration environments. Local validation does not pull this image. |
 | `IR_MEL_LIBRARY_PATH` | `vendor/libs/libir_mel.so` | Local path validated by integration artifact checks. Runtime image builds validate and package the file staged in the builder image at the canonical path `vendor/libs/libir_mel.so`; CI downloads to that path during builder-image creation, and local developers place the library there before integration validation and image packaging. |
-| `SQUALL_MEL_PACKAGE_API_URL` | `$(CI_API_V4_URL)` in CI, otherwise `https://gitlab.com/api/v4` | GitLab API base URL used to derive the integration package download URL. |
+| `CI_API_V4_URL` | `https://$(CI_SERVER_FQDN)/api/v4` (`https://gitlab.com/api/v4` locally) | GitLab API base URL used to derive the integration package download URL. |
 | `SQUALL_MEL_PACKAGE_PROJECT` | URL-encoded Squall implementation project path | GitLab project identifier used in the package download URL. |
 | `SQUALL_MEL_PACKAGE_NAME` | `squall` | Generic package name used for integration release downloads. |
 | `SQUALL_MEL_PACKAGE_URL` | Derived from the package API URL, project, package name, and `SQUALL_MEL_VERSION` | Download URL for the integration `libsquall_ir_mel.so`. Local validation does not use this URL. |
@@ -197,12 +200,12 @@ The CI job shell resolves Squall relative to the skill's namespace. Package down
 | Variable | Default | Description |
 |---|---|---|
 | `SQUALL_MEL_VERSION` | Project default in [`.gitlab-ci.yml`](../.gitlab-ci.yml) | Squall MEL package and prerequisite image version. |
-| `SQUALL_REPO_PATH` | `${CI_PROJECT_NAMESPACE%/skills}/sensors/squall` | Squall project path on the current GitLab server, used for package downloads and the default image registry prefix. |
+| `HELLO_WORLD_SK_NAMESPACE` | `open-arsenal/ams-gra/hello-world-sk` | Root HWSK namespace on the current GitLab server (`${HELLO_WORLD_SK_NAMESPACE}/sensors/squall`), used for package downloads and the default image registry prefix. |
 | `SQUALL_MEL_REGISTRY` | `${CI_REGISTRY}/<resolved Squall project path>` | Registry prefix for Squall prerequisite images. |
 | `SQUALL_OPTICAL_IMAGE` | `${SQUALL_MEL_REGISTRY}/ir:${SQUALL_MEL_VERSION}` | Squall IR image pulled during runtime image packaging. |
 | `SQUALL_COULOIR_IMAGE` | `${SQUALL_MEL_REGISTRY}/couloir:${SQUALL_MEL_VERSION}` | Squall Couloir image pulled during runtime image packaging. |
 
-Non-empty `SQUALL_REPO_PATH`, `SQUALL_MEL_REGISTRY`, `SQUALL_OPTICAL_IMAGE`, and `SQUALL_COULOIR_IMAGE` CI variables override their respective defaults. Explicit image references take precedence over references derived from the registry prefix. Both pulls select the job's `ARCH`; missing matching-architecture images fail the job without fallback images or tags.
+Non-empty `HELLO_WORLD_SK_NAMESPACE`, `SQUALL_MEL_REGISTRY`, `SQUALL_OPTICAL_IMAGE`, and `SQUALL_COULOIR_IMAGE` CI variables override their respective defaults. Explicit image references take precedence over references derived from the registry prefix. Both pulls select the job's `ARCH`; missing matching-architecture images fail the job without fallback images or tags.
 
 ### Integration release prerequisites
 

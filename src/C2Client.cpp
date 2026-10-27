@@ -268,12 +268,42 @@ required_position_report_data(const nlohmann::json &position_report) {
 }
 
 [[nodiscard]] std::string required_timestamp(const nlohmann::json &object) {
-  if (!object.contains("Timestamp") || !object.at("Timestamp").is_string() ||
-      object.at("Timestamp").get<std::string>().empty()) {
+  if (!object.contains("Timestamp") || !object.at("Timestamp").is_string()) {
+    throw std::runtime_error("PositionReport InertialState.Position.Timestamp "
+                             "must be a string");
+  }
+  const std::string timestamp = object.at("Timestamp").get<std::string>();
+  if (timestamp.empty()) {
     throw std::runtime_error("PositionReport InertialState.Position.Timestamp "
                              "must be a non-empty string");
   }
-  return object.at("Timestamp").get<std::string>();
+  if (!is_valid_uci_timestamp(timestamp)) {
+    throw std::runtime_error("PositionReport InertialState.Position.Timestamp "
+                             "must be a valid ISO-8601 UTC Zulu timestamp");
+  }
+  return timestamp;
+}
+
+[[nodiscard]] nlohmann::json
+required_system_id(const nlohmann::json &message_data) {
+  const nlohmann::json &system_id = required_object(message_data, "SystemID");
+  if (!system_id.contains("UUID") || !system_id.at("UUID").is_string()) {
+    throw std::runtime_error("PositionReport MessageData.SystemID.UUID "
+                             "must be a string");
+  }
+  const std::string uuid_str = system_id.at("UUID").get<std::string>();
+  if (!is_valid_uuid(uuid_str)) {
+    throw std::runtime_error("PositionReport MessageData.SystemID.UUID "
+                             "must be a valid 36-character hyphenated UUID");
+  }
+
+  nlohmann::json sanitized{{"UUID", uuid_str}};
+  if (system_id.contains("DescriptiveLabel") &&
+      system_id.at("DescriptiveLabel").is_string()) {
+    sanitized["DescriptiveLabel"] =
+        system_id.at("DescriptiveLabel").get<std::string>();
+  }
+  return sanitized;
 }
 
 [[nodiscard]] nlohmann::json
@@ -537,6 +567,105 @@ bool is_owp_identifier(std::string_view value) noexcept {
   });
 }
 
+bool is_valid_uuid(std::string_view uuid_str) noexcept {
+  if (uuid_str.length() != 36) {
+    return false;
+  }
+  for (std::size_t i = 0; i < 36; ++i) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) {
+      if (uuid_str[i] != '-') {
+        return false;
+      }
+    } else {
+      const char c = uuid_str[i];
+      const bool is_hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                          (c >= 'A' && c <= 'F');
+      if (!is_hex) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool is_valid_uci_timestamp(std::string_view ts) noexcept {
+  if (ts.length() < 20 || ts.back() != 'Z') {
+    return false;
+  }
+  if (ts[4] != '-' || ts[7] != '-' || ts[10] != 'T' || ts[13] != ':' ||
+      ts[16] != ':') {
+    return false;
+  }
+  auto is_digit = [](char c) noexcept { return c >= '0' && c <= '9'; };
+  for (std::size_t i = 0; i < 4; ++i) {
+    if (!is_digit(ts[i])) {
+      return false;
+    }
+  }
+  if (!is_digit(ts[5]) || !is_digit(ts[6])) {
+    return false;
+  }
+  const int month = (ts[5] - '0') * 10 + (ts[6] - '0');
+  if (month < 1 || month > 12) {
+    return false;
+  }
+  if (!is_digit(ts[8]) || !is_digit(ts[9])) {
+    return false;
+  }
+  const int day = (ts[8] - '0') * 10 + (ts[9] - '0');
+  if (day < 1 || day > 31) {
+    return false;
+  }
+  if (!is_digit(ts[11]) || !is_digit(ts[12])) {
+    return false;
+  }
+  const int hour = (ts[11] - '0') * 10 + (ts[12] - '0');
+  if (hour < 0 || hour > 23) {
+    return false;
+  }
+  if (!is_digit(ts[14]) || !is_digit(ts[15])) {
+    return false;
+  }
+  const int minute = (ts[14] - '0') * 10 + (ts[15] - '0');
+  if (minute < 0 || minute > 59) {
+    return false;
+  }
+  if (!is_digit(ts[17]) || !is_digit(ts[18])) {
+    return false;
+  }
+  const int second = (ts[17] - '0') * 10 + (ts[18] - '0');
+  if (second < 0 || second > 60) {
+    return false;
+  }
+  if (ts.length() > 20) {
+    if (ts[19] != '.') {
+      return false;
+    }
+    if (ts.length() == 21) {
+      return false;
+    }
+    for (std::size_t i = 20; i < ts.length() - 1; ++i) {
+      if (!is_digit(ts[i])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+nlohmann::json
+normalize_position_report(const nlohmann::json &position_report) {
+  const nlohmann::json &message_data =
+      required_position_report_data(position_report);
+  const nlohmann::json system_id = required_system_id(message_data);
+  const nlohmann::json position = required_position(message_data);
+
+  return nlohmann::json{{"PositionReport",
+                         {{"MessageData",
+                           {{"SystemID", system_id},
+                            {"InertialState", {{"Position", position}}}}}}}};
+}
+
 void validate_sleet_client_config(const SleetClientConfig &config) {
   if (config.uri.empty()) {
     throw std::invalid_argument("Sleet URI is required");
@@ -645,7 +774,7 @@ nlohmann::json make_los_observation_measurement_report(
 
   const nlohmann::json &message_data =
       required_position_report_data(position_report);
-  const nlohmann::json &system_id = required_object(message_data, "SystemID");
+  const nlohmann::json system_id = required_system_id(message_data);
   const nlohmann::json position = required_position(message_data);
   const nlohmann::json reference_kinematics =
       make_reference_kinematics(position);
@@ -808,8 +937,10 @@ bool SleetClient::receive_once() {
     throw std::runtime_error("MSG payload root is not PositionReport");
   }
 
+  nlohmann::json normalized = normalize_position_report(payload);
+
   std::lock_guard position_lock{position_mutex_};
-  latest_position_report_ = std::move(payload);
+  latest_position_report_ = std::move(normalized);
 
   ++impl_->total_position_reports;
   const auto now = std::chrono::steady_clock::now();

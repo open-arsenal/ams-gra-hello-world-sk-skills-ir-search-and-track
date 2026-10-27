@@ -2,6 +2,7 @@
 # CI can override BUILDER_PREFIX/BUILDER_TAG to pull a cached builder from a registry.
 ARG BUILD_IMAGE=quay.io/almalinuxorg/almalinux:10.1-20260129
 ARG RUNTIME_IMAGE=quay.io/almalinuxorg/10-micro:10.1-20260129
+ARG BASE_BUILDER_IMAGE=
 ARG BUILDER_PREFIX=
 ARG BUILDER_TAG=
 ARG VCPKG_REPO=https://github.com/microsoft/vcpkg.git
@@ -37,20 +38,30 @@ RUN dnf install -y \
 
 RUN git clone "${VCPKG_REPO}" /opt/vcpkg \
     && git -C /opt/vcpkg switch --detach "${VCPKG_REF}" \
-    && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+    && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics \
+    && chmod -R a+rwX /opt/vcpkg
 
 ENV VCPKG_ROOT=/opt/vcpkg \
     VCPKG_DISABLE_METRICS=1 \
     PATH="/opt/vcpkg:${PATH}"
 
-# ---- Builder ----
-FROM dev AS builder
+# ---- Dependencies (Compiled vcpkg packages) ----
+FROM dev AS deps
 WORKDIR /build
 
 COPY vcpkg.json ./
-RUN /opt/vcpkg/vcpkg install --x-install-root=/build/vcpkg_installed
+RUN /opt/vcpkg/vcpkg install --clean-after-build --x-install-root=/build/vcpkg_installed \
+    && chmod -R a+rwX /opt/vcpkg /build \
+    && rm -rf /opt/vcpkg/buildtrees /opt/vcpkg/downloads /opt/vcpkg/packages
 
-COPY CMakeLists.txt ./
+# ---- Builder Base (Resolves to pre-compiled base or compiled deps) ----
+FROM ${BASE_BUILDER_IMAGE:-deps} AS builder-base
+
+# ---- Builder (Compiles application) ----
+FROM builder-base AS builder
+WORKDIR /build
+
+COPY CMakeLists.txt README.md LICENSE INTENT.md ./
 COPY scripts/ scripts/
 COPY src/ src/
 COPY tests/ tests/
@@ -62,7 +73,11 @@ RUN cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake \
         -DVCPKG_INSTALLED_DIR=/build/vcpkg_installed \
-    && cmake --build build
+    && cmake --build build \
+    && cmake --build build --target docs \
+    && python3 scripts/generate_licenses.py \
+    && chmod -R a+rwX /opt/vcpkg /build \
+    && rm -rf /opt/vcpkg/buildtrees
 
 # ---- Builder Cache ----
 FROM ${BUILDER_PREFIX}builder${BUILDER_TAG} AS builder-cache
