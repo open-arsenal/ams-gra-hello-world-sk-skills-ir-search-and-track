@@ -118,8 +118,9 @@ Detector behavior is configured in code with `irst::DetectorConfig`.
 | Field | Type | Required | Default | Description |
 |---|---:|---|---:|---|
 | `threshold` | `std::uint8_t` | no | `100` | Row-background-subtracted pixel values must be greater than this threshold to enter a target blob. |
-| `min_area` | `int` | no | `1` | Minimum connected-component area, in pixels, accepted as a target. |
+| `min_area` | `int` | no | `2` | Minimum connected-component area, in pixels, accepted as a target. |
 | `max_area` | `int` | no | `1024` | Maximum connected-component area, in pixels, accepted as a target. |
+| `max_targets` | `std::size_t` | no | `16` | Maximum number of target detections returned per frame (ordered by descending peak intensity prior to spatial ordering). |
 
 ## Angle mapping parameters
 
@@ -187,6 +188,8 @@ The Makefile supports the following build variables.
 | `SQUALL_MEL_REGISTRY` | `$(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/sensors/squall` | Registry namespace used for integration image references (defaults to Squall). |
 | `SQUALL_OPTICAL_IMAGE` | `$(SQUALL_MEL_REGISTRY)/ir:$(SQUALL_MEL_VERSION)` | Optical image reference for integration environments. Local validation does not pull this image. |
 | `SQUALL_COULOIR_IMAGE` | `$(SQUALL_MEL_REGISTRY)/couloir:$(SQUALL_MEL_VERSION)` | Couloir image reference for integration environments. Local validation does not pull this image. |
+| `LA_CAL_HARNESS_VERSION` | `<version>` | Shared `la-cal-harness` image version used by local smoke validation. |
+| `LA_CAL_HARNESS_IMAGE` | `$(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/test/la-cal-harness:$(LA_CAL_HARNESS_VERSION)` | Shared `la-cal-harness` image providing `la-cal-mock-server` for the local compose-backed smoke test. |
 | `IR_MEL_LIBRARY_PATH` | `vendor/libs/libir_mel.so` | Local path validated by integration artifact checks. Runtime image builds validate and package the file staged in the builder image at the canonical path `vendor/libs/libir_mel.so`; CI downloads to that path during builder-image creation, and local developers place the library there before integration validation and image packaging. |
 | `CI_API_V4_URL` | `https://$(CI_SERVER_FQDN)/api/v4` (`https://gitlab.com/api/v4` locally) | GitLab API base URL used to derive the integration package download URL. |
 | `SQUALL_MEL_PACKAGE_PROJECT` | URL-encoded Squall implementation project path | GitLab project identifier used in the package download URL. |

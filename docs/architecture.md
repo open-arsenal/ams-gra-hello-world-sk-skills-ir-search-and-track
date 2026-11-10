@@ -50,6 +50,7 @@ The detector library processes OpenCV mono8 frames:
 5. Run connected-component extraction on the mask.
 6. Filter components by configured pixel area.
 7. Compute an intensity-weighted centroid and peak residual intensity for each accepted component.
+8. Cap detections at `max_targets` per frame (selecting highest-peak components before ordering by row and column).
 
 Invalid pixel formats are rejected with `std::invalid_argument`.
 

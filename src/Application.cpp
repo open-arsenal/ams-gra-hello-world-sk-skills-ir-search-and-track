@@ -2,6 +2,7 @@
 
 #include "Logging.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+#include <boost/uuid/name_generator_sha1.hpp>
+#include <boost/uuid/string_generator.hpp>
+#include <boost/uuid/uuid.hpp>
+#include <boost/uuid/uuid_io.hpp>
 #include <spdlog/spdlog.h>
 
 namespace irst {
@@ -220,18 +225,38 @@ void maybe_write_debug_frame(const cv::Mat &frame) {
   return output;
 }
 
+[[nodiscard]] std::uint64_t next_application_run_seed() noexcept {
+  static std::atomic<std::uint64_t> instance_seq{1U};
+  const std::uint64_t seq =
+      instance_seq.fetch_add(1U, std::memory_order_relaxed);
+  const auto sys_ns = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+          .count());
+  const auto steady_ns = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+  std::uint64_t z = seq * 0x9E3779B97F4A7C15ULL + (sys_ns ^ steady_ns);
+  z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
+  return (z ^ (z >> 31U)) ^ (seq << 32U);
+}
+
 } // namespace
 
 Application::Application(Detector detector, AngleMapper angle_mapper,
                          ImageFrameQueue &frame_queue,
                          std::shared_ptr<DataC2Client> c2_client,
                          std::string schema_version, std::string mission_uuid,
-                         std::string mission_label)
+                         std::string mission_label, std::string service_uuid)
     : detector_(std::move(detector)), angle_mapper_(std::move(angle_mapper)),
       frame_queue_(frame_queue), c2_client_(std::move(c2_client)),
       schema_version_(std::move(schema_version)),
       mission_uuid_(std::move(mission_uuid)),
-      mission_label_(std::move(mission_label)) {
+      mission_label_(std::move(mission_label)),
+      service_uuid_(std::move(service_uuid)),
+      run_seed_(next_application_run_seed()) {
   if (c2_client_ == nullptr) {
     throw std::invalid_argument("c2_client is required");
   }
@@ -339,7 +364,7 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
   measurements.reserve(targets.size());
   for (const Target &target : targets) {
     measurements.push_back(LosMeasurement{
-        .measurement_uuid = next_uuid(),
+        .measurement_uuid = next_uuid("Measurement", timestamp),
         .angles = angle_mapper_.map(
             PixelCoordinate{.row = target.row, .col = target.col},
             FrameSize{.width = static_cast<int>(frame_width),
@@ -347,7 +372,8 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
     });
   }
 
-  const std::string report_uuid = next_uuid();
+  const std::string report_uuid =
+      next_uuid("ObservationMeasurementReport", timestamp);
   spdlog::trace("Publishing ObservationMeasurementReport mission_id={} "
                 "mission_label={} report_id={} measurements={}",
                 mission_uuid_, mission_label_, report_uuid,
@@ -360,11 +386,19 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
   return {.valid_frame = true, .published_measurements = measurements.size()};
 }
 
-std::string Application::next_uuid() {
-  std::ostringstream output;
-  output << "00000000-0000-4000-8000-" << std::hex << std::setw(12)
-         << std::setfill('0') << id_counter_++;
-  return output.str();
+std::string Application::next_uuid(std::string_view prefix,
+                                   std::string_view timestamp) {
+  boost::uuids::uuid ns_uuid = boost::uuids::ns::oid();
+  try {
+    boost::uuids::string_generator string_gen;
+    ns_uuid = string_gen(service_uuid_);
+  } catch (const std::exception &) {
+  }
+  boost::uuids::name_generator_sha1 uuid_v5_gen(ns_uuid);
+  const std::string name =
+      std::string(prefix) + "." + std::to_string(run_seed_) + "." +
+      std::string(timestamp) + "." + std::to_string(id_counter_++);
+  return to_string(uuid_v5_gen(name));
 }
 
 std::string current_uci_timestamp() {

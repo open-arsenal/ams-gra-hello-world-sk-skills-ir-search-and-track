@@ -1,12 +1,12 @@
 
 variables:
-  SQUALL_MEL_VERSION: "v2026.10.01"
+  SQUALL_MEL_VERSION: "v2026.10.02"
   SQUALL_MEL_REGISTRY: "${CI_REGISTRY}/${HELLO_WORLD_SK_NAMESPACE}/sensors/squall"
   IR_MEL_LIBRARY_PATH: "vendor/libs/libir_mel.so"
   SQUALL_MEL_PACKAGE_NAME: "squall"
 
 include:
-  - component: $CI_SERVER_FQDN/$HELLO_WORLD_SK_NAMESPACE/ci-components/hwsk-service@v1.2.5
+  - component: $CI_SERVER_FQDN/$HELLO_WORLD_SK_NAMESPACE/ci-components/hwsk-service@v1.3.1
     inputs:
       project_name: "ir-search-and-track"
       publish_artifacts:
@@ -32,7 +32,7 @@ include:
         mkdir -p vendor/ams-interfaces
         INTERFACES_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_FQDN}/${HELLO_WORLD_SK_NAMESPACE}/interfaces"
         LIBRARIES_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_FQDN}/${HELLO_WORLD_SK_NAMESPACE}/libraries"
-        git clone --depth 1 "${INTERFACES_URL}/ir-mel.git" vendor/ams-interfaces/irmel
-        git clone --depth 1 "${INTERFACES_URL}/common-mel.git" vendor/ams-interfaces/mel
-        git clone --depth 1 "${LIBRARIES_URL}/ams-math.git" vendor/ams-interfaces/irmel/ams-math
+        git clone --depth 1 --branch "v2026.10.02" "${INTERFACES_URL}/ir-mel.git" vendor/ams-interfaces/irmel
+        git clone --depth 1 --branch "v2026.10.02" "${INTERFACES_URL}/common-mel.git" vendor/ams-interfaces/mel
+        git clone --depth 1 --branch "v2026.10.02" "${LIBRARIES_URL}/ams-math.git" vendor/ams-interfaces/irmel/ams-math
       fi

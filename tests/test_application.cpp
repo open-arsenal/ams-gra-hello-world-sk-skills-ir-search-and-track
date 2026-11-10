@@ -534,3 +534,66 @@ TEST(ApplicationTest, KeepsC2ClientAliveForApplicationLifetime) {
   ASSERT_NE(locked_client, nullptr);
   EXPECT_EQ(locked_client->published_reports.size(), 1U);
 }
+
+TEST(ApplicationTest,
+     GeneratesDistinctReportAndMeasurementUuidsAcrossApplicationRestarts) {
+  std::vector<std::uint8_t> payload(irst::kFrameByteCount, 0U);
+  payload[91U * static_cast<std::size_t>(irst::kFrameWidth) + 144U] = 220U;
+  payload[91U * static_cast<std::size_t>(irst::kFrameWidth) + 145U] = 220U;
+
+  auto run_once = [&payload]() {
+    irst::ImageFrameQueue queue;
+    auto c2_client = std::make_shared<RecordingC2Client>();
+    c2_client->latest_position = nlohmann::json::parse(kPositionReport);
+    irst::Application application(
+        irst::Detector{},
+        irst::AngleMapper(irst::AngleMapperConfig{.horizontal_fov_rad = 2.0,
+                                                  .vertical_fov_rad = 1.0}),
+        queue, c2_client, "002.5.0");
+    send_frame(queue, payload);
+    EXPECT_EQ(application.process_one_frame(), 1U);
+    return c2_client->published_reports.at(0);
+  };
+
+  const nlohmann::json report_run1 = run_once();
+  const nlohmann::json report_run2 = run_once();
+
+  const std::string report_id_1 = report_run1.at("ObservationMeasurementReport")
+                                      .at("MessageData")
+                                      .at("ObservationMeasurementReportID")
+                                      .at("UUID")
+                                      .get<std::string>();
+  const std::string report_id_2 = report_run2.at("ObservationMeasurementReport")
+                                      .at("MessageData")
+                                      .at("ObservationMeasurementReportID")
+                                      .at("UUID")
+                                      .get<std::string>();
+  const std::string meas_id_1 = report_run1.at("ObservationMeasurementReport")
+                                    .at("MessageData")
+                                    .at("ObservationMeasurement")
+                                    .at(0)
+                                    .at("Measurements")
+                                    .at(0)
+                                    .at("MeasurementID")
+                                    .at("UUID")
+                                    .get<std::string>();
+  const std::string meas_id_2 = report_run2.at("ObservationMeasurementReport")
+                                    .at("MessageData")
+                                    .at("ObservationMeasurement")
+                                    .at(0)
+                                    .at("Measurements")
+                                    .at(0)
+                                    .at("MeasurementID")
+                                    .at("UUID")
+                                    .get<std::string>();
+
+  EXPECT_TRUE(irst::is_valid_uuid(report_id_1));
+  EXPECT_TRUE(irst::is_valid_uuid(report_id_2));
+  EXPECT_TRUE(irst::is_valid_uuid(meas_id_1));
+  EXPECT_TRUE(irst::is_valid_uuid(meas_id_2));
+  EXPECT_NE(report_id_1, meas_id_1);
+  EXPECT_NE(report_id_2, meas_id_2);
+  EXPECT_NE(report_id_1, report_id_2);
+  EXPECT_NE(meas_id_1, meas_id_2);
+  EXPECT_NE(report_id_1, "00000000-0000-4000-8000-000000000002");
+}

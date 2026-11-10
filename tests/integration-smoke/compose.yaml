@@ -1,8 +1,8 @@
 services:
   owp-fixture:
-    image: ${IRST_DEV_IMAGE}
+    image: ${LA_CAL_HARNESS_IMAGE}
     network_mode: host
-    entrypoint: ["/workspace/build/irst-owp-fixture"]
+    entrypoint: ["la-cal-mock-server"]
     command:
       - --listen
       - ${IR_SEARCH_SKILL_OWP_FIXTURE_LISTEN}
@@ -10,10 +10,10 @@ services:
       - /captures/owp.jsonl
       - --ready-file
       - /captures/owp-ready
+      - --service-id
+      - ir-search-and-track-skill
     volumes:
       - ${ARTIFACTS_DIR}:/captures:Z
-      - ${WORKSPACE_DIR}:/workspace:z
-      - build-cache:/workspace/build
 
   squall-optical:
     image: ${SQUALL_OPTICAL_IMAGE}

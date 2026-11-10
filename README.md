@@ -62,7 +62,7 @@ make image                  # Alias to build-runtime-image
 Open in VS Code Dev Containers or any OCI-compliant devcontainer CLI (`.devcontainer/devcontainer.json` targets the `dev` stage in `Containerfile`).
 ### Development validation
 
-`make gate-fast` and `make gate` run source-mounted fast and full foundational build/test checks, respectively. `make integration-gate` also runs the compose-backed smoke test, so the integration optical and Couloir images (e.g., Squall) for `<version>` must already exist in the local container image store. Local validation does not download package files or pull container images.
+`make gate-fast` and `make gate` run source-mounted fast and full foundational build/test checks, respectively. `make integration-gate` also runs the compose-backed smoke test (`la-cal-mock-server` from `LA_CAL_HARNESS_IMAGE` plus Squall optical and Couloir images), so the required images must already exist in the local container image store. Local validation does not download package files or pull container images.
 
 ```bash
 make gate-fast
@@ -111,6 +111,10 @@ See [docs/configuration.md](docs/configuration.md) for details.
 - [docs/configuration.md](docs/configuration.md)
 - [docs/contracts.md](docs/contracts.md)
 - [docs/decisions.md](docs/decisions.md)
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the local verification workflow, code style guidelines, and merge request requirements.
 
 ## License
 

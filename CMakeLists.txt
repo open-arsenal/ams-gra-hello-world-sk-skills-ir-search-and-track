@@ -86,21 +86,6 @@ target_compile_options(ir-mel-dlopen-smoke PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Werror>
 )
 
-add_executable(irst-owp-fixture
-    scripts/owp_fixture.cpp
-)
-
-target_link_libraries(irst-owp-fixture
-    PRIVATE
-        Boost::headers
-        Boost::system
-        spdlog::spdlog
-)
-
-target_compile_options(irst-owp-fixture PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Werror>
-)
-
 enable_testing()
 
 find_file(TEST_IR_MEL_MISSING_SYMBOL_LIBRARY
@@ -284,7 +269,6 @@ add_executable(detector_tests
     tests/test_ir_mel_buffer_pool.cpp
     tests/test_ir_mel_loader.cpp
     tests/test_logging.cpp
-    tests/test_owp_fixture.cpp
     tests/test_queued_image.cpp
     tests/test_runtime_control.cpp
 )

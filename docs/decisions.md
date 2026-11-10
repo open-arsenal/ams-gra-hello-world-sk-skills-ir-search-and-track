@@ -34,7 +34,7 @@ Sleet URI, service ID, schema version, OWP versions, PositionReport topic, and O
 
 ## Minimal ObservationMeasurementReport construction
 
-The client library provides a minimal UCI `ObservationMeasurementReport` builder that matches the required UCI message structure.
+The client library provides a minimal UCI `ObservationMeasurementReport` builder that matches the required UCI message structure. Report and measurement identifiers (`ObservationMeasurementReportID` and `MeasurementID`) are derived via UUIDv5 under the skill's `ServiceID` namespace using a per-run nonce, the frame UTC timestamp, and a monotonic sequence counter so identifiers remain unique across restarts. Smoke validation uses `la-cal-mock-server` from `LA_CAL_HARNESS_IMAGE` to capture published OWP messages.
 
 ## Runtime C2 configuration
 
