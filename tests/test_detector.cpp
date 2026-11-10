@@ -147,17 +147,89 @@ TEST(DetectorTest,
      DefaultThresholdRequiresResidualIntensityGreaterThanOneHundred) {
   cv::Mat frame(irst::kFrameHeight, irst::kFrameWidth, CV_8UC1, cv::Scalar(0));
   frame.at<std::uint8_t>(42, 17) = 100;
+  frame.at<std::uint8_t>(42, 18) = 100;
 
   const irst::Detector detector;
   EXPECT_TRUE(detector.process(frame).empty());
 
   frame.at<std::uint8_t>(42, 17) = 101;
+  frame.at<std::uint8_t>(42, 18) = 101;
   const std::vector<irst::Target> targets = detector.process(frame);
 
   ASSERT_EQ(targets.size(), 1U);
   EXPECT_DOUBLE_EQ(targets.front().row, 42.0);
-  EXPECT_DOUBLE_EQ(targets.front().col, 17.0);
+  EXPECT_DOUBLE_EQ(targets.front().col, 17.5);
+  EXPECT_EQ(targets.front().area, 2);
   EXPECT_EQ(targets.front().peak, 101);
+}
+
+TEST(DetectorTest, DefaultMinAreaRejectsSinglePixelNoiseSpikes) {
+  cv::Mat frame(irst::kFrameHeight, irst::kFrameWidth, CV_8UC1, cv::Scalar(0));
+  frame.at<std::uint8_t>(10, 10) = 250;
+  frame.at<std::uint8_t>(50, 80) = 240;
+  frame.at<std::uint8_t>(120, 200) = 255;
+
+  const irst::Detector detector;
+  EXPECT_TRUE(detector.process(frame).empty());
+}
+
+TEST(DetectorTest,
+     CapsPerFrameDetectionsToConfiguredMaximumKeepingHighestPeakTargets) {
+  cv::Mat frame(irst::kFrameHeight, irst::kFrameWidth, CV_8UC1, cv::Scalar(0));
+  // Spot 1 at row 20, peak 130
+  frame.at<std::uint8_t>(20, 20) = 130;
+  frame.at<std::uint8_t>(20, 21) = 130;
+  // Spot 2 at row 60, peak 240
+  frame.at<std::uint8_t>(60, 40) = 240;
+  frame.at<std::uint8_t>(60, 41) = 240;
+  // Spot 3 at row 100, peak 180
+  frame.at<std::uint8_t>(100, 60) = 180;
+  frame.at<std::uint8_t>(100, 61) = 180;
+  // Spot 4 at row 140, peak 220
+  frame.at<std::uint8_t>(140, 80) = 220;
+  frame.at<std::uint8_t>(140, 81) = 220;
+
+  const irst::Detector detector(irst::DetectorConfig{
+      .threshold = 100, .min_area = 2, .max_area = 25, .max_targets = 2});
+  const std::vector<irst::Target> targets = detector.process(frame);
+
+  ASSERT_EQ(targets.size(), 2U);
+  // Retained top-2 peaks after row-mean subtraction (240 - 1 = 239 at row 60,
+  // 220 - 1 = 219 at row 140), ordered by row
+  EXPECT_DOUBLE_EQ(targets[0].row, 60.0);
+  EXPECT_EQ(targets[0].peak, 239);
+  EXPECT_DOUBLE_EQ(targets[1].row, 140.0);
+  EXPECT_EQ(targets[1].peak, 219);
+
+  const irst::Detector zero_cap(irst::DetectorConfig{
+      .threshold = 100, .min_area = 2, .max_area = 25, .max_targets = 0});
+  EXPECT_TRUE(zero_cap.process(frame).empty());
+}
+
+TEST(DetectorTest,
+     DefaultMaxTargetsCapsDetectionsAtSixteenAndBreaksPeakTiesByArea) {
+  cv::Mat frame(irst::kFrameHeight, irst::kFrameWidth, CV_8UC1, cv::Scalar(0));
+  for (int idx = 0; idx < 20; ++idx) {
+    const int row = 5 + idx * 8;
+    const auto intensity = static_cast<std::uint8_t>(150 + idx * 4);
+    frame.at<std::uint8_t>(row, 20) = intensity;
+    frame.at<std::uint8_t>(row, 21) = intensity;
+  }
+  // Give idx=3 and idx=4 identical peak intensity, but give idx=3 a 3-pixel
+  // area so the area tie-breaker retains idx=3 over idx=4 at the 16-target
+  // cutoff.
+  frame.at<std::uint8_t>(5 + 3 * 8, 20) = 166;
+  frame.at<std::uint8_t>(5 + 3 * 8, 21) = 166;
+  frame.at<std::uint8_t>(5 + 3 * 8, 22) = 166;
+
+  const irst::Detector detector;
+  const std::vector<irst::Target> targets = detector.process(frame);
+
+  ASSERT_EQ(targets.size(), 16U);
+  EXPECT_DOUBLE_EQ(targets.front().row, static_cast<double>(5 + 3 * 8));
+  EXPECT_EQ(targets.front().area, 3);
+  EXPECT_DOUBLE_EQ(targets[1].row, static_cast<double>(5 + 5 * 8));
+  EXPECT_DOUBLE_EQ(targets.back().row, static_cast<double>(5 + 19 * 8));
 }
 
 TEST(DetectorTest, AppliesConfiguredAreaLimits) {

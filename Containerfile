@@ -61,7 +61,7 @@ FROM ${BASE_BUILDER_IMAGE:-deps} AS builder-base
 FROM builder-base AS builder
 WORKDIR /build
 
-COPY CMakeLists.txt README.md LICENSE INTENT.md ./
+COPY Makefile CMakeLists.txt README.md LICENSE INTENT.md CONTRIBUTING.md ./
 COPY scripts/ scripts/
 COPY src/ src/
 COPY tests/ tests/

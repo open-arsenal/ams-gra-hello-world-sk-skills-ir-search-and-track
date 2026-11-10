@@ -48,6 +48,10 @@ cv::Mat Detector::subtract_row_means(const cv::Mat &frame) const {
 
 std::vector<Target> Detector::extract_targets(const cv::Mat &residual,
                                               const cv::Mat &binary) const {
+  if (config_.max_targets == 0U) {
+    return {};
+  }
+
   cv::Mat labels;
   cv::Mat stats;
   cv::Mat centroids;
@@ -97,6 +101,23 @@ std::vector<Target> Detector::extract_targets(const cv::Mat &residual,
         .area = area,
         .peak = peak,
     });
+  }
+
+  if (targets.size() > config_.max_targets) {
+    std::sort(targets.begin(), targets.end(),
+              [](const Target &lhs, const Target &rhs) {
+                if (lhs.peak != rhs.peak) {
+                  return lhs.peak > rhs.peak;
+                }
+                if (lhs.area != rhs.area) {
+                  return lhs.area > rhs.area;
+                }
+                if (lhs.row != rhs.row) {
+                  return lhs.row < rhs.row;
+                }
+                return lhs.col < rhs.col;
+              });
+    targets.resize(config_.max_targets);
   }
 
   std::sort(targets.begin(), targets.end(),

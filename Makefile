@@ -49,7 +49,7 @@ CMD_FMT        := bash scripts/format.sh
 CMD_FMT_CHECK  := bash scripts/check_format.sh
 CMD_CHECK_FAST := $(CMD_FMT_CHECK) && $(CMD_BUILD)
 CMD_CHECK := $(CMD_CHECK_FAST)
-CMD_AUDIT := test -f LICENSE && test -f INTENT.md && test -f README.md && ! grep -rnE --exclude-dir=.git --exclude='*.md' 'python3?[[:space:]]+(-c|-<<|.*<<)' scripts/ tests/
+CMD_AUDIT := test -f LICENSE && test -f INTENT.md && test -f README.md && test -f CONTRIBUTING.md && ! grep -rnE --exclude-dir=.git --exclude='*.md' 'python3?[[:space:]]+(-c|-<<|.*<<)' scripts/ tests/
 CMD_LICENSES := python3 scripts/generate_licenses.py
 CMD_DOCS := $(CMAKE_CONFIGURE) && cmake --build build --target docs
 
@@ -58,10 +58,12 @@ CI_REGISTRY              ?= registry.gitlab.com
 CI_API_V4_URL            ?= https://$(CI_SERVER_FQDN)/api/v4
 HELLO_WORLD_SK_NAMESPACE ?= open-arsenal/ams-gra/hello-world-sk
 ARCH                     ?= $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-SQUALL_MEL_VERSION ?= v2026.10.01
+SQUALL_MEL_VERSION ?= v2026.10.02
 SQUALL_MEL_REGISTRY ?= $(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/sensors/squall
 SQUALL_OPTICAL_IMAGE ?= $(SQUALL_MEL_REGISTRY)/ir:$(SQUALL_MEL_VERSION)
 SQUALL_COULOIR_IMAGE ?= $(SQUALL_MEL_REGISTRY)/couloir:$(SQUALL_MEL_VERSION)
+LA_CAL_HARNESS_VERSION ?= v2026.10.02
+LA_CAL_HARNESS_IMAGE ?= $(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/test/la-cal-harness:$(LA_CAL_HARNESS_VERSION)
 IR_MEL_RUNTIME_LIBRARY_PATH := vendor/libs/libir_mel.so
 IR_MEL_LIBRARY_PATH ?= $(IR_MEL_RUNTIME_LIBRARY_PATH)
 SQUALL_MEL_PACKAGE_PROJECT ?= $(subst /,%2F,$(HELLO_WORLD_SK_NAMESPACE)/sensors/squall)
@@ -88,9 +90,9 @@ ensure-interfaces:
 			echo "Fetching ams-interfaces from git..."; \
 			mkdir -p vendor/ams-interfaces; \
 			GIT_AUTH_PREFIX="$${CI_JOB_TOKEN:+gitlab-ci-token:$${CI_JOB_TOKEN}@}"; \
-			git clone --depth 1 "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/ir-mel.git" vendor/ams-interfaces/irmel; \
-			git clone --depth 1 "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/common-mel.git" vendor/ams-interfaces/mel; \
-			git clone --depth 1 "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/libraries/ams-math.git" vendor/ams-interfaces/irmel/ams-math; \
+			git clone --depth 1 --branch "v2026.10.02" "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/ir-mel.git" vendor/ams-interfaces/irmel; \
+			git clone --depth 1 --branch "v2026.10.02" "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/common-mel.git" vendor/ams-interfaces/mel; \
+			git clone --depth 1 --branch "v2026.10.02" "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/libraries/ams-math.git" vendor/ams-interfaces/irmel/ams-math; \
 		fi; \
 	fi
 	@if [ ! -f "$(IR_MEL_RUNTIME_LIBRARY_PATH)" ]; then \
@@ -152,6 +154,7 @@ audit:
 	@test -f LICENSE || { echo "ERROR: LICENSE must exist at repository root"; exit 1; }
 	@test -f INTENT.md || { echo "ERROR: INTENT.md must exist at repository root"; exit 1; }
 	@test -f README.md || { echo "ERROR: README.md must exist at repository root"; exit 1; }
+	@test -f CONTRIBUTING.md || { echo "ERROR: CONTRIBUTING.md must exist at repository root"; exit 1; }
 	@! grep -rnE --exclude-dir=.git --exclude='*.md' 'python3?[[:space:]]+(-c|-<<|.*<<)' scripts/ tests/ || { echo "ERROR: Inline python scripts detected in scripts/ or tests/"; exit 1; }
 	@echo "audit passed."
 
@@ -212,6 +215,7 @@ integration-smoke: build-builder-image
 	IRST_DEV_IMAGE="$(DEV_IMG)" \
 	SQUALL_OPTICAL_IMAGE="$(SQUALL_OPTICAL_IMAGE)" \
 	SQUALL_COULOIR_IMAGE="$(SQUALL_COULOIR_IMAGE)" \
+	LA_CAL_HARNESS_IMAGE="$(LA_CAL_HARNESS_IMAGE)" \
 	IR_MEL_LIBRARY_PATH="$(IR_MEL_RUNTIME_LIBRARY_PATH)" \
 	python3 tests/integration-smoke/run.py
 

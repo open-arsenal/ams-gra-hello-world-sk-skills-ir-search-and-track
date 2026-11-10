@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "AngleMapper.hpp"
 #include "C2Client.hpp"
@@ -28,12 +29,12 @@ struct FrameProcessingResult {
 class Application {
 public:
   /// Creates an application pipeline using the supplied runtime components.
-  Application(Detector detector, AngleMapper angle_mapper,
-              ImageFrameQueue &frame_queue,
-              std::shared_ptr<DataC2Client> c2_client,
-              std::string schema_version,
-              std::string mission_uuid = "00000000-0000-4000-8000-000000000999",
-              std::string mission_label = "mission");
+  Application(
+      Detector detector, AngleMapper angle_mapper, ImageFrameQueue &frame_queue,
+      std::shared_ptr<DataC2Client> c2_client, std::string schema_version,
+      std::string mission_uuid = "00000000-0000-4000-8000-000000000999",
+      std::string mission_label = "mission",
+      std::string service_uuid = "00000000-0000-4000-8000-000000000998");
 
   /// Receives and processes one frame, timestamping any detections internally
   /// upon receipt.
@@ -53,7 +54,8 @@ public:
 
 private:
   [[nodiscard]] FrameProcessingResult process_frame(QueuedImage image);
-  [[nodiscard]] std::string next_uuid();
+  [[nodiscard]] std::string next_uuid(std::string_view prefix,
+                                      std::string_view timestamp);
 
   Detector detector_;
   AngleMapper angle_mapper_;
@@ -62,6 +64,8 @@ private:
   std::string schema_version_;
   std::string mission_uuid_;
   std::string mission_label_;
+  std::string service_uuid_;
+  std::uint64_t run_seed_ = 0;
   std::uint64_t id_counter_ = 1;
 };
 

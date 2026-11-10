@@ -249,7 +249,12 @@ def main() -> int:
     workspace_dir = Path(os.environ.get("WORKSPACE_DIR", project_root)).resolve()
     build_volume = os.environ.get("BUILD_VOL", "ir-search-and-track-build")
 
-    required_env = ["IRST_DEV_IMAGE", "SQUALL_OPTICAL_IMAGE", "SQUALL_COULOIR_IMAGE"]
+    required_env = [
+        "IRST_DEV_IMAGE",
+        "SQUALL_OPTICAL_IMAGE",
+        "SQUALL_COULOIR_IMAGE",
+        "LA_CAL_HARNESS_IMAGE",
+    ]
     missing = [name for name in required_env if not os.environ.get(name)]
     if missing:
         print(f"artifact staging failure: missing environment variables: {', '.join(missing)}", file=sys.stderr)
@@ -260,7 +265,6 @@ def main() -> int:
         for image_var in required_env:
             require_image(runtime_cmd, os.environ[image_var])
         require_dev_binary(runtime_cmd, os.environ["IRST_DEV_IMAGE"], workspace_dir, build_volume, "ir-search-and-track")
-        require_dev_binary(runtime_cmd, os.environ["IRST_DEV_IMAGE"], workspace_dir, build_volume, "irst-owp-fixture")
         settings_env, optical_health_url, couloir_ready_url = smoke_settings(script_dir)
     except SmokeError as error:
         print(str(error), file=sys.stderr)
@@ -279,6 +283,7 @@ def main() -> int:
         "IRST_DEV_IMAGE": os.environ["IRST_DEV_IMAGE"],
         "SQUALL_OPTICAL_IMAGE": os.environ["SQUALL_OPTICAL_IMAGE"],
         "SQUALL_COULOIR_IMAGE": os.environ["SQUALL_COULOIR_IMAGE"],
+        "LA_CAL_HARNESS_IMAGE": os.environ["LA_CAL_HARNESS_IMAGE"],
         "IR_MEL_LIBRARY_PATH": str(squall_library),
     } | settings_env
     runner = Runner(script_dir, env)

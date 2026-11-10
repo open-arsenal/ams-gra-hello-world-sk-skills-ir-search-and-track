@@ -25,10 +25,14 @@ struct DetectorConfig {
   std::uint8_t threshold = 100;
 
   /// Minimum connected-component area, in pixels, accepted as a target.
-  int min_area = 1;
+  int min_area = 2;
 
   /// Maximum connected-component area, in pixels, accepted as a target.
   int max_area = 1'024;
+
+  /// Maximum number of target detections returned per frame (ordered by
+  /// descending peak intensity prior to spatial ordering).
+  std::size_t max_targets = 16;
 };
 
 /// Pixel-space target extracted from a mono8 IR frame.

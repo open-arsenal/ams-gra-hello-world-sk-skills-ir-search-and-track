@@ -238,7 +238,7 @@ void run_runtime_once(const irst::AppConfig &config) {
   irst::Application application(
       irst::Detector{}, irst::AngleMapper(config.angle_mapper_config()),
       *frame_queue, c2_client, config.c2.schema_version, mission_uuid,
-      config.mission_name);
+      config.mission_name, service_uuid);
 
   spdlog::info("ir-search-and-track running");
   auto last_valid_frame_at = std::chrono::steady_clock::now();
