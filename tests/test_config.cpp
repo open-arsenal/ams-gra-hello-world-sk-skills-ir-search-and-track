@@ -766,3 +766,14 @@ TEST_F(ConfigTest, RejectsInvalidConfigCliArguments) {
   EXPECT_THROW(static_cast<void>(irst::parse_config_path(3, empty_path)),
                std::invalid_argument);
 }
+
+TEST_F(ConfigTest, ParsesConfigJsonDirectlyAndRejectsNonObjectRoot) {
+  const irst::AppConfig config = irst::parse_config_json(valid_config_json());
+  EXPECT_NEAR(config.horizontal_fov_deg, 90.0, kTolerance);
+  EXPECT_NEAR(config.vertical_fov_deg, 45.0, kTolerance);
+
+  EXPECT_THROW(static_cast<void>(irst::parse_config_json("[]")),
+               std::invalid_argument);
+  EXPECT_THROW(static_cast<void>(irst::parse_config_json("\"string\"")),
+               std::invalid_argument);
+}

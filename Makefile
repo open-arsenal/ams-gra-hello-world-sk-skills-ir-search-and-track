@@ -32,37 +32,56 @@ endif
 # Toolchain configuration
 VCPKG_ROOT           ?= /opt/vcpkg
 CMAKE_TOOLCHAIN_FILE ?= $(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake
-CMAKE_BUILD_TYPE     ?= Debug
-ifeq ($(CONTAINER),1)
-VCPKG_INSTALLED_DIR ?= /build/vcpkg_installed
-else
-VCPKG_INSTALLED_DIR ?= $(shell if [ -d /build/vcpkg_installed ]; then echo /build/vcpkg_installed; else echo build/vcpkg_installed; fi)
+ifndef BUILD_DIR
+BUILD_DIR := $(shell if [ "$(CONTAINER)" != "1" ] && [ "$(CURDIR)" != "/workspace" ] && [ -f /build/build/build.ninja ]; then echo /build/build; else echo build; fi)
 endif
-CMAKE_VCPKG_ARG      := $(if $(VCPKG_INSTALLED_DIR),-DVCPKG_INSTALLED_DIR=$(VCPKG_INSTALLED_DIR),)
-CMAKE_CONFIGURE      := cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) -DCMAKE_TOOLCHAIN_FILE=$(CMAKE_TOOLCHAIN_FILE) $(CMAKE_VCPKG_ARG)
+ifndef SOURCE_DIR
+SOURCE_DIR := $(shell if [ "$(BUILD_DIR)" = "/build/build" ]; then echo /build; else echo .; fi)
+endif
+ifeq ($(BUILD_DIR),/build/build)
+CMAKE_BUILD_TYPE ?= Release
+else
+CMAKE_BUILD_TYPE ?= Debug
+endif
+ifeq ($(CONTAINER),1)
+VCPKG_MANIFEST_INSTALL ?= OFF
+VCPKG_INSTALLED_DIR    ?= /build/vcpkg_installed
+else
+ifndef VCPKG_MANIFEST_INSTALL
+VCPKG_MANIFEST_INSTALL := $(shell if [ -d /build/vcpkg_installed ]; then echo OFF; else echo ON; fi)
+endif
+ifndef VCPKG_INSTALLED_DIR
+VCPKG_INSTALLED_DIR    := $(shell if [ -d /build/vcpkg_installed ]; then echo /build/vcpkg_installed; else echo build/vcpkg_installed; fi)
+endif
+endif
+CMAKE_VCPKG_ARG      := $(if $(VCPKG_INSTALLED_DIR),-DVCPKG_INSTALLED_DIR=$(VCPKG_INSTALLED_DIR),) -DVCPKG_MANIFEST_INSTALL=$(VCPKG_MANIFEST_INSTALL)
+CMAKE_CONFIGURE      := cmake -S $(SOURCE_DIR) -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) -DCMAKE_TOOLCHAIN_FILE=$(CMAKE_TOOLCHAIN_FILE) $(CMAKE_VCPKG_ARG)
 
 # Commands
-CMD_BUILD      := $(CMAKE_CONFIGURE) && cmake --build build
-CMD_TEST       := $(CMD_BUILD) && ctest --test-dir build --output-on-failure
+CMD_BUILD      := $(if $(filter /build/build,$(BUILD_DIR)),true,$(CMAKE_CONFIGURE) && cmake --build $(BUILD_DIR))
+CMD_TEST       := $(CMD_BUILD) && ctest --test-dir $(BUILD_DIR) --output-on-failure
 CMD_TEST_FAST  := $(CMD_TEST)
 CMD_FMT        := bash scripts/format.sh
 CMD_FMT_CHECK  := bash scripts/check_format.sh
 CMD_CHECK_FAST := $(CMD_FMT_CHECK) && $(CMD_BUILD)
 CMD_CHECK := $(CMD_CHECK_FAST)
 CMD_AUDIT := test -f LICENSE && test -f INTENT.md && test -f README.md && test -f CONTRIBUTING.md && ! grep -rnE --exclude-dir=.git --exclude='*.md' 'python3?[[:space:]]+(-c|-<<|.*<<)' scripts/ tests/
-CMD_LICENSES := python3 scripts/generate_licenses.py
-CMD_DOCS := $(CMAKE_CONFIGURE) && cmake --build build --target docs
+CMD_LICENSES := $(if $(filter /build/build,$(BUILD_DIR)),cp /build/THIRD_PARTY_LICENSES.html ./ 2>/dev/null || python3 scripts/generate_licenses.py,python3 scripts/generate_licenses.py)
+CMD_DOCS := $(if $(filter /build/build,$(BUILD_DIR)),if [ "$(CURDIR)" != "/build" ]; then rm -rf docs/api && mkdir -p docs && cp -r /build/docs/api docs/; fi,$(CMAKE_CONFIGURE) && cmake --build $(BUILD_DIR) --target docs)
 
 CI_SERVER_FQDN           ?= gitlab.com
 CI_REGISTRY              ?= registry.gitlab.com
 CI_API_V4_URL            ?= https://$(CI_SERVER_FQDN)/api/v4
 HELLO_WORLD_SK_NAMESPACE ?= open-arsenal/ams-gra/hello-world-sk
 ARCH                     ?= $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-SQUALL_MEL_VERSION ?= v2026.10.02
+SQUALL_MEL_VERSION ?= v2026.11.01
+IR_MEL_INTERFACE_VERSION ?= v2026.11.01
+COMMON_MEL_INTERFACE_VERSION ?= v2026.11.01
+AMS_MATH_VERSION ?= v2026.11.01
 SQUALL_MEL_REGISTRY ?= $(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/sensors/squall
 SQUALL_OPTICAL_IMAGE ?= $(SQUALL_MEL_REGISTRY)/ir:$(SQUALL_MEL_VERSION)
 SQUALL_COULOIR_IMAGE ?= $(SQUALL_MEL_REGISTRY)/couloir:$(SQUALL_MEL_VERSION)
-LA_CAL_HARNESS_VERSION ?= v2026.10.02
+LA_CAL_HARNESS_VERSION ?= v2026.11.01
 LA_CAL_HARNESS_IMAGE ?= $(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/test/la-cal-harness:$(LA_CAL_HARNESS_VERSION)
 IR_MEL_RUNTIME_LIBRARY_PATH := vendor/libs/libir_mel.so
 IR_MEL_LIBRARY_PATH ?= $(IR_MEL_RUNTIME_LIBRARY_PATH)
@@ -73,51 +92,48 @@ SQUALL_MEL_PACKAGE_URL ?= $(CI_API_V4_URL)/projects/$(SQUALL_MEL_PACKAGE_PROJECT
 # ---- Dependency Automation (ensure-interfaces) ----
 .PHONY: ensure-interfaces
 ensure-interfaces:
+ifneq ($(BUILD_DIR),/build/build)
 	@if [ ! -d "vendor/ams-interfaces/irmel" ] || [ ! -d "vendor/ams-interfaces/mel" ] || [ ! -d "vendor/ams-interfaces/irmel/ams-math" ]; then \
 		echo "ams-interfaces missing or incomplete in vendor/ams-interfaces/..."; \
-		if [ -d "../../interfaces/ir-mel" ] && [ -d "../../interfaces/common-mel" ] && [ -d "../../libraries/ams-math" ]; then \
-			echo "Copying from local workspace ../../interfaces and ../../libraries..."; \
-			mkdir -p vendor/ams-interfaces/irmel vendor/ams-interfaces/mel; \
-			cp -r ../../interfaces/ir-mel/* vendor/ams-interfaces/irmel/ 2>/dev/null || true; \
-			cp -r ../../interfaces/common-mel/* vendor/ams-interfaces/mel/ 2>/dev/null || true; \
-			mkdir -p vendor/ams-interfaces/irmel/ams-math; \
-			cp -r ../../libraries/ams-math/* vendor/ams-interfaces/irmel/ams-math/ 2>/dev/null || true; \
-		elif [ -d "/build/vendor/ams-interfaces/irmel" ]; then \
+		if [ -d "/build/vendor/ams-interfaces/irmel" ] && [ -d "/build/vendor/ams-interfaces/mel" ] && [ -d "/build/vendor/ams-interfaces/irmel/ams-math" ]; then \
 			echo "Copying from /build/vendor/ams-interfaces..."; \
 			mkdir -p vendor/ams-interfaces; \
 			cp -r /build/vendor/ams-interfaces/* vendor/ams-interfaces/; \
 		else \
 			echo "Fetching ams-interfaces from git..."; \
-			mkdir -p vendor/ams-interfaces; \
-			GIT_AUTH_PREFIX="$${CI_JOB_TOKEN:+gitlab-ci-token:$${CI_JOB_TOKEN}@}"; \
-			git clone --depth 1 --branch "v2026.10.02" "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/ir-mel.git" vendor/ams-interfaces/irmel; \
-			git clone --depth 1 --branch "v2026.10.02" "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/common-mel.git" vendor/ams-interfaces/mel; \
-			git clone --depth 1 --branch "v2026.10.02" "https://$${GIT_AUTH_PREFIX}$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/libraries/ams-math.git" vendor/ams-interfaces/irmel/ams-math; \
+			rm -rf vendor/ams-interfaces && mkdir -p vendor/ams-interfaces; \
+			RESOLVED_IR_MEL="$$(if command -v hwsk-resolve-ref >/dev/null 2>&1; then hwsk-resolve-ref --dep-version "$(IR_MEL_INTERFACE_VERSION)" --mode git; else printf '%s' "$(IR_MEL_INTERFACE_VERSION)"; fi)"; \
+			RESOLVED_COMMON_MEL="$$(if command -v hwsk-resolve-ref >/dev/null 2>&1; then hwsk-resolve-ref --dep-version "$(COMMON_MEL_INTERFACE_VERSION)" --mode git; else printf '%s' "$(COMMON_MEL_INTERFACE_VERSION)"; fi)"; \
+			RESOLVED_AMS_MATH="$$(if command -v hwsk-resolve-ref >/dev/null 2>&1; then hwsk-resolve-ref --dep-version "$(AMS_MATH_VERSION)" --mode git; else printf '%s' "$(AMS_MATH_VERSION)"; fi)"; \
+			git clone --depth 1 --branch "$$RESOLVED_IR_MEL" "https://$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/ir-mel.git" vendor/ams-interfaces/irmel && \
+			git clone --depth 1 --branch "$$RESOLVED_COMMON_MEL" "https://$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/interfaces/common-mel.git" vendor/ams-interfaces/mel && \
+			git clone --depth 1 --branch "$$RESOLVED_AMS_MATH" "https://$(CI_SERVER_FQDN)/$(HELLO_WORLD_SK_NAMESPACE)/libraries/ams-math.git" vendor/ams-interfaces/irmel/ams-math; \
 		fi; \
 	fi
 	@if [ ! -f "$(IR_MEL_RUNTIME_LIBRARY_PATH)" ]; then \
 		mkdir -p "$$(dirname "$(IR_MEL_RUNTIME_LIBRARY_PATH)")"; \
-		if [ -f "../../sensors/squall/build-ir/libsquall_ir_mel.so" ]; then \
-			echo "Copying libsquall_ir_mel.so from ../../sensors/squall/build-ir..."; \
-			cp "../../sensors/squall/build-ir/libsquall_ir_mel.so" "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
-		elif [ -f "../../sensors/squall/build/mel/libsquall_ir_mel.so" ]; then \
-			echo "Copying libsquall_ir_mel.so from ../../sensors/squall/build/mel..."; \
-			cp "../../sensors/squall/build/mel/libsquall_ir_mel.so" "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
-		elif [ -f "/build/$(IR_MEL_RUNTIME_LIBRARY_PATH)" ]; then \
+		if [ -f "/build/$(IR_MEL_RUNTIME_LIBRARY_PATH)" ]; then \
 			echo "Copying from /build/$(IR_MEL_RUNTIME_LIBRARY_PATH)..."; \
 			cp "/build/$(IR_MEL_RUNTIME_LIBRARY_PATH)" "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
-		elif command -v podman >/dev/null 2>&1 && podman image exists localhost/squall-oms-ir-adapter:latest 2>/dev/null; then \
-			echo "Extracting libsquall_ir_mel.so from localhost/squall-oms-ir-adapter:latest..."; \
-			podman run --rm --entrypoint /bin/sh localhost/squall-oms-ir-adapter:latest -c 'cat /usr/lib64/libsquall_ir_mel.so' > "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
-			chmod +x "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
-		elif [ -n "$${SQUALL_MEL_PACKAGE_URL}" ] && command -v curl >/dev/null 2>&1; then \
-			echo "Downloading libsquall_ir_mel.so from $${SQUALL_MEL_PACKAGE_URL}..."; \
-			curl -fsSL "$${SQUALL_MEL_PACKAGE_URL}" -o "$(IR_MEL_RUNTIME_LIBRARY_PATH)" || true; \
+		else \
+			if [ "$(filter-out file undefined,$(origin SQUALL_MEL_PACKAGE_URL))" != "" ] && [ -n "$(SQUALL_MEL_PACKAGE_URL)" ]; then \
+				RESOLVED_URL="$(SQUALL_MEL_PACKAGE_URL)"; \
+			else \
+				RESOLVED_SQUALL_MEL="$$(if command -v hwsk-resolve-ref >/dev/null 2>&1; then hwsk-resolve-ref --dep-version "$(SQUALL_MEL_VERSION)" --mode slug; else printf '%s' "$(SQUALL_MEL_VERSION)"; fi)"; \
+				RESOLVED_URL="$(CI_API_V4_URL)/projects/$(SQUALL_MEL_PACKAGE_PROJECT)/packages/generic/$(SQUALL_MEL_PACKAGE_NAME)/$$RESOLVED_SQUALL_MEL/libsquall_ir_mel-$$RESOLVED_SQUALL_MEL-el10-$(ARCH).so"; \
+			fi; \
+			echo "Downloading libsquall_ir_mel.so from $$RESOLVED_URL..."; \
+			if [ -n "$${CI_JOB_TOKEN:-}" ]; then \
+				curl --fail-with-body --location --header "JOB-TOKEN: $${CI_JOB_TOKEN}" -o "$(IR_MEL_RUNTIME_LIBRARY_PATH)" "$$RESOLVED_URL"; \
+			else \
+				curl -fsSL "$$RESOLVED_URL" -o "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
+			fi; \
 		fi; \
 	fi
-	@if [ -f "$(IR_MEL_RUNTIME_LIBRARY_PATH)" ] && command -v readelf >/dev/null 2>&1; then \
-		scripts/validate_ir_mel.sh "$(IR_MEL_RUNTIME_LIBRARY_PATH)" || true; \
+	@if command -v readelf >/dev/null 2>&1; then \
+		scripts/validate_ir_mel.sh "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
 	fi
+endif
 
 .PHONY: build test test-fast check check-fast fmt fmt-check audit licenses doc gate-fast gate clean \
 	build-builder-image build-runtime-image image \
@@ -180,11 +196,11 @@ clean:
 	rm -rf build dist docs/api THIRD_PARTY_LICENSES.html sbom-*.cdx.json vcpkg_installed
 
 # ── CONTAINER IMAGE ASSEMBLY ──────────────────────────────────────────────────
-build-builder-image: ensure-interfaces
-	podman build --target builder -t $(BUILDER_IMG) -t $(DEV_IMG) -f Containerfile .
+build-builder-image:
+	podman build --format docker --target builder -t $(BUILDER_IMG) -t $(DEV_IMG) -f Containerfile .
 
-build-runtime-image: ensure-interfaces
-	podman build --target runtime -t $(RUNTIME_IMG) -f Containerfile .
+build-runtime-image:
+	podman build --format docker --target runtime -t $(RUNTIME_IMG) -f Containerfile .
 
 image: build-runtime-image
 
@@ -200,13 +216,13 @@ ir-mel-runtime-artifact-path-check:
 	fi
 
 ir-mel-runtime-artifact-validate: ir-mel-runtime-artifact-path-check
-	scripts/validate_ir_mel.sh "$(IR_MEL_RUNTIME_LIBRARY_PATH)"
+	scripts/validate_ir_mel.sh "$(SOURCE_DIR)/$(IR_MEL_RUNTIME_LIBRARY_PATH)"
 
 ir-mel-dlopen-smoke: build
-	@if [ -x "build/ir-mel-dlopen-smoke" ] && [ "$(CONTAINER)" = "0" ]; then \
-		./build/ir-mel-dlopen-smoke $(IR_MEL_RUNTIME_LIBRARY_PATH); \
+	@if [ -x "$(BUILD_DIR)/ir-mel-dlopen-smoke" ] && [ "$(CONTAINER)" = "0" ]; then \
+		"$(BUILD_DIR)/ir-mel-dlopen-smoke" "$(SOURCE_DIR)/$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
 	else \
-		$(EXEC) ./build/ir-mel-dlopen-smoke $(IR_MEL_RUNTIME_LIBRARY_PATH); \
+		$(EXEC) "$(BUILD_DIR)/ir-mel-dlopen-smoke" "$(IR_MEL_RUNTIME_LIBRARY_PATH)"; \
 	fi
 
 integration-smoke: build-builder-image

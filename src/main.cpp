@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -16,6 +17,7 @@
 #include "C2Client.hpp"
 #include "Config.hpp"
 #include "Detector.hpp"
+#include "HealthServer.hpp"
 #include "ImageFrameQueue.hpp"
 #include "IrMelBufferPool.hpp"
 #include "IrMelLoader.hpp"
@@ -187,7 +189,9 @@ void publish_operating_status(
   }
 }
 
-void run_runtime_once(const irst::AppConfig &config) {
+void run_runtime_once(const irst::AppConfig &config,
+                      irst::HealthServer &health_server) {
+  health_server.set_ready(false);
   const auto runtime_started_at = std::chrono::steady_clock::now();
   auto frame_queue = std::make_shared<irst::ImageFrameQueue>();
   ams::iface::irmel::Config c2_config = make_ir_mel_config(
@@ -241,13 +245,17 @@ void run_runtime_once(const irst::AppConfig &config) {
       config.mission_name, service_uuid);
 
   spdlog::info("ir-search-and-track running");
+  health_server.set_ready(true);
   auto last_valid_frame_at = std::chrono::steady_clock::now();
   try {
-    while (!runtime_failure.has_error()) {
+    while (!runtime_failure.has_error() && !irst::shutdown_requested()) {
       std::optional<irst::FrameProcessingResult> processed =
           application.process_one_frame_result_for(
               std::chrono::duration_cast<std::chrono::milliseconds>(
                   kRuntimeHealthTimeout));
+      if (irst::shutdown_requested()) {
+        break;
+      }
       runtime_failure.rethrow_if_set();
       if (!processed.has_value()) {
         throw std::runtime_error("no IR image frames received within " +
@@ -263,8 +271,17 @@ void run_runtime_once(const irst::AppConfig &config) {
                                  "s");
       }
     }
+    if (irst::shutdown_requested()) {
+      c2_client->close();
+      irst::stop_and_join(status_thread);
+      irst::stop_and_join(receive_thread);
+      frame_queue->clear();
+      irst::release_started_ir_mel(ir_mel);
+      return;
+    }
     runtime_failure.rethrow_if_set();
   } catch (const std::exception &error) {
+    health_server.set_ready(false);
     irst::stop_and_join(status_thread);
     irst::stop_and_join(receive_thread);
     try_publish_degraded_status(c2_client, mission_uuid, config.mission_name,
@@ -276,6 +293,7 @@ void run_runtime_once(const irst::AppConfig &config) {
     irst::release_started_ir_mel(ir_mel);
     throw;
   } catch (...) {
+    health_server.set_ready(false);
     irst::stop_and_join(status_thread);
     irst::stop_and_join(receive_thread);
     try_publish_degraded_status(c2_client, mission_uuid, config.mission_name,
@@ -289,18 +307,59 @@ void run_runtime_once(const irst::AppConfig &config) {
   }
 }
 
+[[nodiscard]] bool parse_health_check_args(int argc, const char *const argv[],
+                                           std::uint16_t &port) {
+  bool is_health_check = false;
+  port = irst::resolve_health_port();
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg(argv[i]);
+    if (arg == "--health-check") {
+      is_health_check = true;
+    } else if (arg == "--health-check-port") {
+      if (i + 1 >= argc) {
+        throw std::invalid_argument("--health-check-port requires a port");
+      }
+      const std::string_view raw_port(argv[++i]);
+      std::uint16_t parsed = 0;
+      const auto *begin = raw_port.data();
+      const auto *end = begin + raw_port.size();
+      const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+      if (ec != std::errc{} || ptr != end || parsed == 0) {
+        throw std::invalid_argument("--health-check-port must be in 1..=65535");
+      }
+      port = parsed;
+    }
+  }
+  return is_health_check;
+}
+
 } // namespace
 
 int main(int argc, const char *const argv[]) {
   try {
+    std::uint16_t hc_port = 0;
+    if (parse_health_check_args(argc, argv, hc_port)) {
+      return irst::run_self_health_check(hc_port) ? 0 : 1;
+    }
+
     irst::configure_logging_from_environment();
+    irst::configure_runtime_signal_handling();
     const std::filesystem::path config_path =
         irst::parse_config_path(argc, argv);
     const irst::AppConfig config = irst::load_config(config_path);
 
+    irst::HealthServer health_server(irst::resolve_health_bind_address(),
+                                     irst::resolve_health_port(),
+                                     config.c2.service_id);
+    health_server.start();
+
     for (;;) {
+      if (irst::shutdown_requested()) {
+        spdlog::info("Shutdown signal received; exiting cleanly");
+        return 0;
+      }
       try {
-        run_runtime_once(config);
+        run_runtime_once(config, health_server);
       } catch (const irst::IrMelFatalStartupError &error) {
         spdlog::error("fatal IR MEL startup error: {}",
                       irst::sanitize_log_field(error.what()));
@@ -310,14 +369,26 @@ int main(int argc, const char *const argv[]) {
                       irst::sanitize_log_field(error.what()));
         throw;
       } catch (const std::exception &error) {
-        spdlog::warn("runtime error: {}; retrying in {}s",
-                     irst::sanitize_log_field(error.what()),
-                     kRuntimeRetryDelay.count());
-        std::this_thread::sleep_for(kRuntimeRetryDelay);
+        if (!irst::shutdown_requested()) {
+          spdlog::warn("runtime error: {}; retrying in {}s",
+                       irst::sanitize_log_field(error.what()),
+                       kRuntimeRetryDelay.count());
+          static_cast<void>(irst::wait_for_runtime_retry(
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  kRuntimeRetryDelay)));
+        }
       } catch (...) {
-        spdlog::warn("runtime error: unknown failure; retrying in {}s",
-                     kRuntimeRetryDelay.count());
-        std::this_thread::sleep_for(kRuntimeRetryDelay);
+        if (!irst::shutdown_requested()) {
+          spdlog::warn("runtime error: unknown failure; retrying in {}s",
+                       kRuntimeRetryDelay.count());
+          static_cast<void>(irst::wait_for_runtime_retry(
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  kRuntimeRetryDelay)));
+        }
+      }
+      if (irst::shutdown_requested()) {
+        spdlog::info("Shutdown signal received; exiting cleanly");
+        return 0;
       }
     }
   } catch (const std::invalid_argument &error) {

@@ -4,11 +4,14 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
 namespace irst {
 
-Detector::Detector(DetectorConfig config) : config_(config) {}
+Detector::Detector(DetectorConfig config) : config_(config) {
+  cv::setNumThreads(1);
+}
 
 std::vector<Target> Detector::process(const cv::Mat &frame) const {
   if (frame.type() != CV_8UC1) {

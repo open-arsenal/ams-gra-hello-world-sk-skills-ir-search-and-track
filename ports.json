@@ -1,0 +1,8 @@
+[
+  {
+    "variable": "IR_SEARCH_SKILL_HEALTH_PORT",
+    "default": 21328,
+    "protocol": "http",
+    "description": "IR Search and Track operational health, readiness, and status endpoint"
+  }
+]
