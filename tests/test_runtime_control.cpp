@@ -1,6 +1,8 @@
+#include "ImageFrameQueue.hpp"
 #include "RuntimeControl.hpp"
 
 #include <chrono>
+#include <csignal>
 #include <future>
 #include <thread>
 
@@ -69,4 +71,22 @@ TEST(RuntimeControlTest, StopAndJoinTerminatesAndIsIdempotent) {
   // Verify non-joinable idempotency (prevents std::system_error in catch
   // blocks)
   EXPECT_NO_THROW(irst::stop_and_join(worker));
+}
+
+TEST(RuntimeControlTest, SigtermSetsShutdownAndWakesBlockingWaits) {
+  irst::reset_shutdown_for_test();
+  irst::configure_runtime_signal_handling();
+  EXPECT_FALSE(irst::shutdown_requested());
+
+  ASSERT_EQ(std::raise(SIGTERM), 0);
+  EXPECT_TRUE(irst::shutdown_requested());
+
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(irst::wait_for_runtime_retry(std::chrono::milliseconds{2000}));
+  irst::ImageFrameQueue queue;
+  EXPECT_FALSE(queue.pop_for(std::chrono::milliseconds{2000}).has_value());
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds{250});
+
+  irst::reset_shutdown_for_test();
 }

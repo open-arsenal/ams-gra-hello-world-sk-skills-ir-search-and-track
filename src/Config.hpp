@@ -14,17 +14,25 @@ namespace irst {
 /// Sensor physical location offset from navigational center and installation
 /// mount.
 struct SensorLocationConfig {
+  /// Forward offset from navigational center in meters.
   double offset_x = 0.0;
+  /// Right offset from navigational center in meters.
   double offset_y = 0.0;
+  /// Down offset from navigational center in meters.
   double offset_z = 0.0;
+  /// Logical mounting location identifier.
   std::string location_id;
 };
 
 /// Configuration details required to attach the IR MEL channel.
 struct IrMelChannelConfig {
+  /// Identifier of the aperture configuration attached to the channel.
   std::string aperture_config_id;
+  /// UCI UUID identifying the IR MEL channel (16 bytes).
   std::array<std::uint8_t, 16> channel_id{};
+  /// UCI UUID identifying the host platform (16 bytes).
   std::array<std::uint8_t, 16> platform_id{};
+  /// Physical sensor offset and mount location.
   SensorLocationConfig sensor_location;
 };
 /// Runtime configuration loaded from the JSON config file.
@@ -91,5 +99,11 @@ struct AppConfig {
 /// Throws std::runtime_error when the file cannot be read or parsed, and
 /// std::invalid_argument when required fields are missing or invalid.
 [[nodiscard]] AppConfig load_config(const std::filesystem::path &path);
+
+/// Parses and validates a runtime configuration JSON string.
+///
+/// Throws std::invalid_argument when the JSON is malformed or required fields
+/// are missing or invalid.
+[[nodiscard]] AppConfig parse_config_json(std::string_view json_text);
 
 } // namespace irst

@@ -8,6 +8,9 @@
 #include <string>
 #include <string_view>
 
+#include <boost/uuid/name_generator_sha1.hpp>
+#include <boost/uuid/namespaces.hpp>
+
 #include "AngleMapper.hpp"
 #include "C2Client.hpp"
 #include "Detector.hpp"
@@ -29,12 +32,15 @@ struct FrameProcessingResult {
 class Application {
 public:
   /// Creates an application pipeline using the supplied runtime components.
-  Application(
-      Detector detector, AngleMapper angle_mapper, ImageFrameQueue &frame_queue,
-      std::shared_ptr<DataC2Client> c2_client, std::string schema_version,
-      std::string mission_uuid = "00000000-0000-4000-8000-000000000999",
-      std::string mission_label = "mission",
-      std::string service_uuid = "00000000-0000-4000-8000-000000000998");
+  Application(Detector detector, AngleMapper angle_mapper,
+              ImageFrameQueue &frame_queue,
+              std::shared_ptr<DataC2Client> c2_client,
+              std::string schema_version,
+              std::string mission_uuid = "00000000-0000-4000-8000-000000000999",
+              std::string mission_label = "mission",
+              std::string service_uuid = "00000000-0000-4000-8000-000000000998",
+              std::chrono::steady_clock::duration rate_summary_interval =
+                  std::chrono::seconds{60});
 
   /// Receives and processes one frame, timestamping any detections internally
   /// upon receipt.
@@ -54,6 +60,7 @@ public:
 
 private:
   [[nodiscard]] FrameProcessingResult process_frame(QueuedImage image);
+  void maybe_log_rate_summary();
   [[nodiscard]] std::string next_uuid(std::string_view prefix,
                                       std::string_view timestamp);
 
@@ -65,8 +72,16 @@ private:
   std::string mission_uuid_;
   std::string mission_label_;
   std::string service_uuid_;
+  boost::uuids::name_generator_sha1 uuid_generator_{boost::uuids::ns::oid()};
   std::uint64_t run_seed_ = 0;
   std::uint64_t id_counter_ = 1;
+  std::chrono::steady_clock::duration summary_interval_;
+  std::chrono::steady_clock::time_point summary_window_start_;
+  std::uint64_t summary_frames_received_ = 0;
+  std::uint64_t summary_invalid_frames_ = 0;
+  std::uint64_t summary_detections_ = 0;
+  std::uint64_t summary_reports_published_ = 0;
+  std::uint64_t summary_reports_dropped_ = 0;
 };
 
 /// Returns the current UTC time formatted for UCI `DateTimeType` JSON fields.

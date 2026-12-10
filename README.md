@@ -19,7 +19,7 @@ podman-compose up
 
 The compose file runs with host networking so host-local Sleet and optical sensor endpoints are visible to the container. The runtime image includes a default config at `/etc/ir-search-and-track/config.json`; `IR_SEARCH_SKILL_SLEET_BIND_PORT` overrides the configured Sleet port when set.
 
-Override the config by passing another path to the image entrypoint. Use host networking when the runtime must receive Sleet multicast traffic or connect to a host-local Sleet endpoint:
+Override the config by passing another path to the image entrypoint. Use host networking when the runtime must connect to a host-local Sleet OWP WebSocket/TCP endpoint or optical sensor endpoint:
 
 ```bash
 podman run --rm --network host -v "$PWD/config/default.json:/config.json:ro" \
@@ -40,7 +40,7 @@ make gate-fast   # Fast iteration loop (check-fast + test-fast)
 make gate        # Full validation gate (check + test + audit)
 make build       # Compile ir-search-and-track binaries
 ```
-*Note: AMS interface dependencies in `vendor/ams-interfaces/` and the IR MEL runtime library at `vendor/libs/libir_mel.so` are automatically resolved from your local workspace (`../../interfaces`, `../../libraries`, `../../sensors/squall`) or container image cache via `make ensure-interfaces`.*
+*Note: Container builds fetch pinned AMS interface repositories and `libsquall_ir_mel.so` directly inside `Containerfile`; native host targets populate `vendor/` from `/build/vendor` or Git/package registry via `make ensure-interfaces`.*
 
 ### 2. Containerized Development (`CONTAINER=1`)
 Wrap execution in a development container via Podman without installing local C++ or vcpkg tooling:
@@ -62,12 +62,13 @@ make image                  # Alias to build-runtime-image
 Open in VS Code Dev Containers or any OCI-compliant devcontainer CLI (`.devcontainer/devcontainer.json` targets the `dev` stage in `Containerfile`).
 ### Development validation
 
-`make gate-fast` and `make gate` run source-mounted fast and full foundational build/test checks, respectively. `make integration-gate` also runs the compose-backed smoke test (`la-cal-mock-server` from `LA_CAL_HARNESS_IMAGE` plus Squall optical and Couloir images), so the required images must already exist in the local container image store. Local validation does not download package files or pull container images.
+`make gate-fast` and `make gate` run fast and full foundational build/test checks, respectively (natively by default, or inside the dev container with `CONTAINER=1`). `make integration-smoke` runs the compose-backed smoke test (`la-cal-mock-server` from `LA_CAL_HARNESS_IMAGE` plus Squall optical and Couloir images) against `/workspace/build/ir-search-and-track` in the `ir-search-and-track-build` dev volume, so build the dev image and populate the dev volume first (`make build-builder-image && make build CONTAINER=1`) and ensure the required images and `vendor/libs/libir_mel.so` are staged locally. Local smoke validation does not download package files or pull container images.
 
 ```bash
 make gate-fast
 make gate
-make integration-gate
+make build-builder-image && make build CONTAINER=1
+make integration-smoke
 ```
 
 CI resolves Squall under `${HELLO_WORLD_SK_NAMESPACE}/sensors/squall` by default. Each native builder-image build downloads `libsquall_ir_mel-${SQUALL_MEL_VERSION}-el10-${ARCH}.so` from that project's generic package registry into `vendor/libs/libir_mel.so`. Runtime builds require Squall IR and Couloir images from `${CI_REGISTRY}` under the same project path, using the same `SQUALL_MEL_VERSION` tag for both amd64 and arm64. See [CI variables](docs/configuration.md#ci-variables) for project, registry, and image overrides.

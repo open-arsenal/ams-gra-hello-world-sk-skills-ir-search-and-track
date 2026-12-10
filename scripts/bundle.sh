@@ -105,7 +105,7 @@ extract_docs() {
   fi
 
   if ! buildah run "$container_id" test -d /build/docs/api 2>/dev/null; then
-    buildah run "$container_id" cmake --build /build/build --target docs >/dev/null 2>&1 || true
+    buildah run "$container_id" cmake --build /build/build --target docs
   fi
 
   if buildah run "$container_id" test -d /build/docs/api 2>/dev/null; then
@@ -160,6 +160,7 @@ extract_licenses
 require_file LICENSE
 require_file INTENT.md
 require_file THIRD_PARTY_LICENSES.html
+require_file ports.json
 
 # Project license and licensing intent at top-level
 cp LICENSE "${BUNDLE_DIR}/LICENSE"
@@ -223,6 +224,7 @@ jq -n \
   --arg created_at "$CREATED_AT" \
   --arg variant "$VARIANT" \
   --arg registry "$REGISTRY" \
+  --slurpfile ports ports.json \
   '{
     project: $project,
     tag: $tag,
@@ -260,7 +262,7 @@ jq -n \
       end
     ),
     dependencies: [],
-    ports: []
+    ports: (if ($ports | length > 0) then $ports[0] else [] end)
   }' > "${BUNDLE_DIR}/manifest.json"
 # ── Generate SHA256SUMS ──────────────────────────────────────────────────────
 echo "Generating SHA256SUMS..."

@@ -1190,3 +1190,46 @@ TEST(ApplicationIntegrationTest, ProcessesFrameAndPublishesLosReportOverOwp) {
   client->close();
   server.rethrow_if_failed();
 }
+
+TEST(OwpServerFrameParserTest, ParsesOkErrInfoAndMsgFrames) {
+  const auto ok = irst::parse_server_frame("+OK");
+  EXPECT_EQ(ok.op, "+OK");
+  EXPECT_TRUE(ok.first.empty());
+  EXPECT_TRUE(ok.second.empty());
+
+  const auto err =
+      irst::parse_server_frame("-ERR Invalid-Message malformed payload body");
+  EXPECT_EQ(err.op, "-ERR");
+  EXPECT_EQ(err.first, "Invalid-Message");
+  EXPECT_EQ(err.second, "malformed payload body");
+
+  const auto info = irst::parse_server_frame(
+      R"json(INFO {"version":"1.0","server_id":"sleet-1","system_label":"Platform"})json");
+  EXPECT_EQ(info.op, "INFO");
+  EXPECT_FALSE(info.first.empty());
+
+  const auto msg =
+      irst::parse_server_frame(R"json(MSG pos1 {"PositionReport":{}})json");
+  EXPECT_EQ(msg.op, "MSG");
+  EXPECT_EQ(msg.first, "pos1");
+  EXPECT_EQ(msg.second, R"json({"PositionReport":{}})json");
+}
+
+TEST(OwpServerFrameParserTest, RejectsMalformedServerFrames) {
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("")),
+               std::runtime_error);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("+OK unexpected")),
+               std::runtime_error);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("-ERR")),
+               std::runtime_error);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("INFO")),
+               std::runtime_error);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("INFO {bad")),
+               nlohmann::json::exception);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("MSG bad/sid {}")),
+               std::runtime_error);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("MSG pos1")),
+               std::runtime_error);
+  EXPECT_THROW(static_cast<void>(irst::parse_server_frame("PING")),
+               std::runtime_error);
+}

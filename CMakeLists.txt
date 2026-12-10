@@ -9,6 +9,7 @@ project(ir_search_and_track VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(Boost REQUIRED COMPONENTS system)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc)
@@ -19,14 +20,13 @@ find_package(spdlog CONFIG REQUIRED)
 add_subdirectory(vendor/ams-interfaces/irmel)
 add_subdirectory(vendor/ams-interfaces/mel)
 
-
-
 add_library(ir_search_detector
     src/AngleMapper.cpp
     src/Application.cpp
     src/C2Client.cpp
     src/Config.cpp
     src/Detector.cpp
+    src/HealthServer.cpp
     src/ImageFrameQueue.cpp
     src/IrMelBufferPool.cpp
     src/IrMelLoader.cpp
@@ -265,6 +265,7 @@ add_executable(detector_tests
     tests/test_c2_client.cpp
     tests/test_config.cpp
     tests/test_detector.cpp
+    tests/test_health_server.cpp
     tests/test_image_frame_queue.cpp
     tests/test_ir_mel_buffer_pool.cpp
     tests/test_ir_mel_loader.cpp
@@ -329,12 +330,20 @@ add_test(
 # --- Doxygen Documentation ---
 find_package(Doxygen OPTIONAL_COMPONENTS dot)
 if(DOXYGEN_FOUND)
-    set(DOXYGEN_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/docs/api)
-    # If Doxyfile.in exists, doxygen_add_docs will use it as a template automatically.
-    doxygen_add_docs(docs
-        ${PROJECT_SOURCE_DIR}/src
-        ${PROJECT_SOURCE_DIR}/README.md
+    if(DOXYGEN_DOT_FOUND)
+        set(IRST_DOXYGEN_HAVE_DOT YES)
+    else()
+        set(IRST_DOXYGEN_HAVE_DOT NO)
+    endif()
+    configure_file(
+        ${PROJECT_SOURCE_DIR}/Doxyfile.in
+        ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile
+        @ONLY
+    )
+    add_custom_target(docs
+        COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         COMMENT "Generating API documentation with Doxygen"
+        VERBATIM
     )
 endif()

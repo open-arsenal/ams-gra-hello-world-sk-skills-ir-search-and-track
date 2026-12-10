@@ -84,6 +84,7 @@ TEST(DetectorTest, DetectsSingleHotTargetInMono8Frame) {
 
   const irst::Detector detector(
       irst::DetectorConfig{.threshold = 40, .min_area = 1, .max_area = 25});
+  EXPECT_EQ(cv::getNumThreads(), 1);
   const std::vector<irst::Target> targets = detector.process(frame);
 
   ASSERT_EQ(targets.size(), 1U);
