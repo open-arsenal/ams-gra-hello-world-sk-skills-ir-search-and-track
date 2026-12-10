@@ -1,5 +1,7 @@
 #include "ImageFrameQueue.hpp"
+#include "RuntimeControl.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace irst {
@@ -36,9 +38,22 @@ QueuedImage ImageFrameQueue::pop() {
 
 std::optional<QueuedImage>
 ImageFrameQueue::pop_for(std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
   std::unique_lock<std::mutex> lock(mutex_);
-  if (!cv_.wait_for(lock, timeout, [this]() { return !queue_.empty(); })) {
-    return std::nullopt;
+  while (queue_.empty()) {
+    if (shutdown_requested()) {
+      return std::nullopt;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+      return std::nullopt;
+    }
+    const auto slice = std::min(
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now),
+        std::chrono::milliseconds{100});
+    static_cast<void>(
+        cv_.wait_for(lock, std::max(slice, std::chrono::milliseconds{1}),
+                     [this]() { return !queue_.empty(); }));
   }
 
   QueuedImage image = std::move(queue_.front());

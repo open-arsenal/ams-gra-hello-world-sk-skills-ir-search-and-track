@@ -20,8 +20,9 @@ public:
   /// Destroys the QueuedImage, releasing the buffer if it is still owned.
   ~QueuedImage();
 
-  // Move-only
+  /// Transfers ownership of the queued frame and buffer from `other`.
   QueuedImage(QueuedImage &&other) noexcept;
+  /// Releases any owned buffer and transfers ownership from `other`.
   QueuedImage &operator=(QueuedImage &&other) noexcept;
   QueuedImage(const QueuedImage &) = delete;
   QueuedImage &operator=(const QueuedImage &) = delete;

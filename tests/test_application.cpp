@@ -7,7 +7,10 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <sstream>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -17,6 +20,7 @@
 #include "ImageFrameQueue.hpp"
 #include "Logging.hpp"
 #include <irmel/library/irmel-types/Buffer.h>
+#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
 
 namespace {
@@ -596,4 +600,67 @@ TEST(ApplicationTest,
   EXPECT_NE(report_id_1, report_id_2);
   EXPECT_NE(meas_id_1, meas_id_2);
   EXPECT_NE(report_id_1, "00000000-0000-4000-8000-000000000002");
+}
+
+TEST(ApplicationTest,
+     EmitsPeriodicInfoRateSummaryWithPublishedAndDroppedCounts) {
+  std::ostringstream captured_logs;
+  const auto previous_logger = spdlog::default_logger();
+  auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured_logs);
+  auto test_logger = std::make_shared<spdlog::logger>("irst-test", sink);
+  test_logger->set_level(spdlog::level::info);
+  test_logger->set_pattern("[%l] %v");
+  spdlog::set_default_logger(test_logger);
+
+  struct LoggerGuard {
+    std::shared_ptr<spdlog::logger> previous;
+    ~LoggerGuard() { spdlog::set_default_logger(previous); }
+  } guard{previous_logger};
+
+  irst::ImageFrameQueue queue;
+  auto c2_client = std::make_shared<RecordingC2Client>();
+  irst::Application application(
+      irst::Detector(
+          irst::DetectorConfig{.threshold = 40, .min_area = 1, .max_area = 4}),
+      irst::AngleMapper(irst::AngleMapperConfig{.horizontal_fov_rad = 2.0,
+                                                .vertical_fov_rad = 1.0}),
+      queue, c2_client, "002.5.0", "00000000-0000-4000-8000-000000000999",
+      "mission", "00000000-0000-4000-8000-000000000998",
+      std::chrono::milliseconds{10});
+
+  // 1. Invalid frame format.
+  send_frame(queue, std::vector<std::uint8_t>{}, irst::kFrameWidth,
+             irst::kFrameHeight, ams::iface::irmel::PixelFormat::RGB, 24);
+  EXPECT_EQ(application.process_one_frame(), 0U);
+
+  // 2. Valid frame with one detection dropped because no PositionReport exists.
+  std::vector<std::uint8_t> one_target(irst::kFrameByteCount, 0U);
+  one_target[40U * static_cast<std::size_t>(irst::kFrameWidth) + 50U] = 220U;
+  send_frame(queue, one_target);
+  EXPECT_EQ(application.process_one_frame(), 0U);
+
+  // 3. Valid frame with zero detections.
+  send_frame(queue, std::vector<std::uint8_t>(irst::kFrameByteCount, 0U));
+  EXPECT_EQ(application.process_one_frame(), 0U);
+
+  // Wait past the 10ms summary interval before processing the 4th frame.
+  std::this_thread::sleep_for(std::chrono::milliseconds{15});
+
+  // 4. Valid frame with two detections published as one report.
+  c2_client->latest_position = nlohmann::json::parse(kPositionReport);
+  std::vector<std::uint8_t> two_targets(irst::kFrameByteCount, 0U);
+  two_targets[10U * static_cast<std::size_t>(irst::kFrameWidth) + 20U] = 220U;
+  two_targets[110U * static_cast<std::size_t>(irst::kFrameWidth) + 220U] = 230U;
+  send_frame(queue, two_targets);
+  EXPECT_EQ(application.process_one_frame(), 2U);
+
+  const std::string output = captured_logs.str();
+  EXPECT_NE(output.find("[info] IR pipeline summary:"), std::string::npos)
+      << output;
+  EXPECT_NE(output.find("frames_received=4"), std::string::npos) << output;
+  EXPECT_NE(output.find("invalid_frames=1"), std::string::npos) << output;
+  EXPECT_NE(output.find("detections=3"), std::string::npos) << output;
+  EXPECT_NE(output.find("reports_published=1"), std::string::npos) << output;
+  EXPECT_NE(output.find("reports_dropped=1"), std::string::npos) << output;
+  EXPECT_NE(output.find("interval_s="), std::string::npos) << output;
 }

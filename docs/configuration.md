@@ -106,7 +106,7 @@ Environment values override JSON config values only for the fields listed here. 
 | `IR_SEARCH_SKILL_SLEET_BIND_PORT` | Port component of `owp_uri` | Sleet UCI/OWP WebSocket TCP port. The configured URI host and path are preserved. | Decimal TCP port `1..65535` |
 | `IR_SEARCH_SKILL_NAMESPACE_UUID` | `namespace_uuid` | Realm UUID used for deterministic UCI SystemID, ServiceID, and MissionID generation. | 36-character hyphenated UUID |
 | `IR_SEARCH_SKILL_MISSION_NAME` | `mission_name` | Identity name used to deterministically generate the UCI MissionID. | 1-256 visible ASCII characters |
-| `IR_SEARCH_SKILL_LOG_LEVEL` | n/a | Runtime log level. Defaults to `info`; `debug` adds periodic IR frame and detection counters; `trace` adds per-observation logs and IR frame dumps. | `info`, `debug`, or `trace` |
+| `IR_SEARCH_SKILL_LOG_LEVEL` | n/a | Runtime log level. Defaults to `info` (includes a 60-second periodic pipeline rate summary); `debug` adds 5-second IR frame and detection sample counters; `trace` adds per-observation logs and IR frame dumps. | `info`, `debug`, or `trace` |
 | `IR_SEARCH_SKILL_DEBUG_FRAME_DIR` | n/a | Directory used for trace-level IR frame dumps. Defaults to `/home/app/debug-data` in the container image. | Non-empty filesystem path |
 
 Precedence: environment variables > JSON config file > no code default for required port and address values.
@@ -175,16 +175,25 @@ The Makefile supports the following build variables.
 
 | Variable | Default | Description |
 |---|---:|---|
-| `VCPKG_ROOT` | `/opt/vcpkg` | Location of the vcpkg installation used by host targets. |
+| `BUILD_DIR` | `/build/build` in CI builder image; `build` otherwise | CMake build directory. |
+| `SOURCE_DIR` | `/build` when `BUILD_DIR=/build/build`; `.` otherwise | CMake source directory. |
+| `CMAKE_BUILD_TYPE` | `Release` when `BUILD_DIR=/build/build`; `Debug` otherwise | CMake build type. |
+| `VCPKG_ROOT` | `/opt/vcpkg` | Location of the vcpkg installation used by CMake. |
 | `CMAKE_TOOLCHAIN_FILE` | `$(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake` | CMake toolchain file used for vcpkg integration. |
-| `CMAKE_BUILD_TYPE` | `Debug` | Build type used by host and source-mounted development targets. |
-| `IMAGE_NAME` | `registry.gitlab.com/open-arsenal/ams-gra/hello-world-sk/skills/ir-search-and-track` | Runtime image repository name. |
-| `TAG` | `latest` outside CI; commit SHA in CI | Runtime and builder image tag. |
+| `VCPKG_INSTALLED_DIR` | `/build/vcpkg_installed` when present or `CONTAINER=1`; `build/vcpkg_installed` otherwise | Installed vcpkg package directory passed to CMake. |
+| `VCPKG_MANIFEST_INSTALL` | `OFF` when `/build/vcpkg_installed` is present or `CONTAINER=1`; `ON` otherwise | Controls whether CMake runs `vcpkg install` during configuration. |
+| `IMAGE_NAME` | `ir-search-and-track` | Container image base name. |
+| `TAG` | `latest` | Runtime, builder, and dev image tag. |
+| `BUILD_VOL` | `ir-search-and-track-build` | Podman volume mounted at `/workspace/build` when `CONTAINER=1`. |
+| `VCPKG_DOWNLOADS_VOL` | `ir-search-and-track-vcpkg-downloads` | Podman volume mounted at `/opt/vcpkg/downloads` when `CONTAINER=1`. |
 | `COMPOSE` | `podman-compose` | Compose command used by `make compose-up`, `make compose-build-up`, and `make compose-dev-up`. |
 | `CI_SERVER_FQDN` | `gitlab.com` | GitLab server FQDN used to derive `CI_API_V4_URL` and dependency clone URLs. |
 | `CI_REGISTRY` | `registry.gitlab.com` | Container registry host used to derive `SQUALL_MEL_REGISTRY`. |
 | `HELLO_WORLD_SK_NAMESPACE` | `open-arsenal/ams-gra/hello-world-sk` | Root HWSK namespace used to derive Squall registry, package project, and dependency clone paths. |
 | `SQUALL_MEL_VERSION` | `<version>` | Integration release version used to derive package and image references. |
+| `IR_MEL_INTERFACE_VERSION` | `v2026.11.01` | Git tag or branch cloned for `interfaces/ir-mel` when `vendor/ams-interfaces` is fetched from Git. |
+| `COMMON_MEL_INTERFACE_VERSION` | `v2026.11.01` | Git tag or branch cloned for `interfaces/common-mel` when `vendor/ams-interfaces` is fetched from Git. |
+| `AMS_MATH_VERSION` | `v2026.11.01` | Git tag or branch cloned for `libraries/ams-math` when `vendor/ams-interfaces` is fetched from Git. |
 | `SQUALL_MEL_REGISTRY` | `$(CI_REGISTRY)/$(HELLO_WORLD_SK_NAMESPACE)/sensors/squall` | Registry namespace used for integration image references (defaults to Squall). |
 | `SQUALL_OPTICAL_IMAGE` | `$(SQUALL_MEL_REGISTRY)/ir:$(SQUALL_MEL_VERSION)` | Optical image reference for integration environments. Local validation does not pull this image. |
 | `SQUALL_COULOIR_IMAGE` | `$(SQUALL_MEL_REGISTRY)/couloir:$(SQUALL_MEL_VERSION)` | Couloir image reference for integration environments. Local validation does not pull this image. |
@@ -194,7 +203,7 @@ The Makefile supports the following build variables.
 | `CI_API_V4_URL` | `https://$(CI_SERVER_FQDN)/api/v4` (`https://gitlab.com/api/v4` locally) | GitLab API base URL used to derive the integration package download URL. |
 | `SQUALL_MEL_PACKAGE_PROJECT` | URL-encoded Squall implementation project path | GitLab project identifier used in the package download URL. |
 | `SQUALL_MEL_PACKAGE_NAME` | `squall` | Generic package name used for integration release downloads. |
-| `SQUALL_MEL_PACKAGE_URL` | Derived from the package API URL, project, package name, and `SQUALL_MEL_VERSION` | Download URL for the integration `libsquall_ir_mel.so`. Local validation does not use this URL. |
+| `SQUALL_MEL_PACKAGE_URL` | Derived from the package API URL, project, package name, and `SQUALL_MEL_VERSION` | Download URL for the integration `libsquall_ir_mel.so` honored by `make ensure-interfaces` when overridden. |
 
 ### CI variables
 
@@ -202,21 +211,17 @@ The CI job shell resolves Squall relative to the skill's namespace. Package down
 
 | Variable | Default | Description |
 |---|---|---|
-| `SQUALL_MEL_VERSION` | Project default in [`.gitlab-ci.yml`](../.gitlab-ci.yml) | Squall MEL package and prerequisite image version. |
+| `SQUALL_MEL_VERSION` | Project default in [`.gitlab-ci.yml`](../.gitlab-ci.yml) | Squall MEL package and adapter image version. |
 | `HELLO_WORLD_SK_NAMESPACE` | `open-arsenal/ams-gra/hello-world-sk` | Root HWSK namespace on the current GitLab server (`${HELLO_WORLD_SK_NAMESPACE}/sensors/squall`), used for package downloads and the default image registry prefix. |
-| `SQUALL_MEL_REGISTRY` | `${CI_REGISTRY}/<resolved Squall project path>` | Registry prefix for Squall prerequisite images. |
-| `SQUALL_OPTICAL_IMAGE` | `${SQUALL_MEL_REGISTRY}/ir:${SQUALL_MEL_VERSION}` | Squall IR image pulled during runtime image packaging. |
-| `SQUALL_COULOIR_IMAGE` | `${SQUALL_MEL_REGISTRY}/couloir:${SQUALL_MEL_VERSION}` | Squall Couloir image pulled during runtime image packaging. |
+| `SQUALL_MEL_REGISTRY` | `${CI_REGISTRY}/<resolved Squall project path>` | Registry prefix for the Squall OMS IR adapter image (`${SQUALL_MEL_REGISTRY}/oms-ir-adapter:<resolved version>`). |
 
-Non-empty `HELLO_WORLD_SK_NAMESPACE`, `SQUALL_MEL_REGISTRY`, `SQUALL_OPTICAL_IMAGE`, and `SQUALL_COULOIR_IMAGE` CI variables override their respective defaults. Explicit image references take precedence over references derived from the registry prefix. Both pulls select the job's `ARCH`; missing matching-architecture images fail the job without fallback images or tags.
+Non-empty `HELLO_WORLD_SK_NAMESPACE` and `SQUALL_MEL_REGISTRY` CI variables override their respective defaults.
 
 ### Integration release prerequisites
 
-The skill is agnostic to the specific MEL implementation, but integration testing uses the Squall implementation as its default integration. The default integration release version is `<version>`. That release must provide all assets used by integration validation and runtime packaging:
+The skill is agnostic to the specific MEL implementation, but integration testing uses the Squall implementation as its default integration. The default integration release version is `<version>`. That release must provide:
 
-* `libir_mel.so` (distributed by Squall as `libsquall_ir_mel.so`), staged locally at `vendor/libs/libir_mel.so` or downloaded by CI into the builder image at the same path.
-* The Squall IR image selected by `SQUALL_OPTICAL_IMAGE`.
-* The Squall Couloir image selected by `SQUALL_COULOIR_IMAGE`.
+* `libir_mel.so` (distributed by Squall as `libsquall_ir_mel.so`), staged into the builder container from `SQUALL_MEL_IMAGE` (`${SQUALL_MEL_REGISTRY}/oms-ir-adapter:<resolved version>`) or fetched locally to `vendor/libs/libir_mel.so` via `make ensure-interfaces`.
 
 ### IR MEL artifact validation
 
@@ -252,4 +257,4 @@ The smoke harness renders temporary runtime config files from checked-in fixture
 
 ## Compose networking
 
-The default compose file uses the published runtime image, host networking, and the image's default `/etc/ir-search-and-track/config.json`. Host networking keeps Sleet multicast traffic and host-local Sleet endpoints visible to the container.
+The default compose file uses the published runtime image, host networking, and the image's default `/etc/ir-search-and-track/config.json`. Host networking keeps host-local Sleet OWP WebSocket/TCP and optical sensor endpoints visible to the container.

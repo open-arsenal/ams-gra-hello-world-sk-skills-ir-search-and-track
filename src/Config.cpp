@@ -374,14 +374,12 @@ std::filesystem::path parse_config_path(int argc, const char *const argv[]) {
   return std::filesystem::path(argv[2]);
 }
 
-AppConfig load_config(const std::filesystem::path &path) {
-  std::ifstream input(path);
-  if (!input) {
-    throw std::runtime_error("failed to open config file: " + path.string());
-  }
-
+AppConfig parse_config_json(std::string_view json_text) {
   try {
-    const nlohmann::json document = nlohmann::json::parse(input);
+    const nlohmann::json document = nlohmann::json::parse(json_text);
+    if (!document.is_object()) {
+      throw std::invalid_argument("config root must be a JSON object");
+    }
 
     // Resolve identity values. These fields are required in the config file;
     // environment overrides may replace only the documented fields.
@@ -465,6 +463,17 @@ AppConfig load_config(const std::filesystem::path &path) {
     throw std::invalid_argument("failed to parse config file: " +
                                 std::string(error.what()));
   }
+}
+
+AppConfig load_config(const std::filesystem::path &path) {
+  std::ifstream input(path);
+  if (!input) {
+    throw std::runtime_error("failed to open config file: " + path.string());
+  }
+
+  const std::string contents((std::istreambuf_iterator<char>(input)),
+                             std::istreambuf_iterator<char>());
+  return parse_config_json(contents);
 }
 
 } // namespace irst

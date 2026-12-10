@@ -245,18 +245,29 @@ void maybe_write_debug_frame(const cv::Mat &frame) {
 
 } // namespace
 
-Application::Application(Detector detector, AngleMapper angle_mapper,
-                         ImageFrameQueue &frame_queue,
-                         std::shared_ptr<DataC2Client> c2_client,
-                         std::string schema_version, std::string mission_uuid,
-                         std::string mission_label, std::string service_uuid)
+Application::Application(
+    Detector detector, AngleMapper angle_mapper, ImageFrameQueue &frame_queue,
+    std::shared_ptr<DataC2Client> c2_client, std::string schema_version,
+    std::string mission_uuid, std::string mission_label,
+    std::string service_uuid,
+    std::chrono::steady_clock::duration rate_summary_interval)
     : detector_(std::move(detector)), angle_mapper_(std::move(angle_mapper)),
       frame_queue_(frame_queue), c2_client_(std::move(c2_client)),
       schema_version_(std::move(schema_version)),
       mission_uuid_(std::move(mission_uuid)),
       mission_label_(std::move(mission_label)),
-      service_uuid_(std::move(service_uuid)),
-      run_seed_(next_application_run_seed()) {
+      service_uuid_(std::move(service_uuid)), uuid_generator_([this]() {
+        boost::uuids::uuid ns_uuid = boost::uuids::ns::oid();
+        try {
+          boost::uuids::string_generator string_gen;
+          ns_uuid = string_gen(service_uuid_);
+        } catch (const std::exception &) {
+        }
+        return boost::uuids::name_generator_sha1{ns_uuid};
+      }()),
+      run_seed_(next_application_run_seed()),
+      summary_interval_(rate_summary_interval),
+      summary_window_start_(std::chrono::steady_clock::now()) {
   if (c2_client_ == nullptr) {
     throw std::invalid_argument("c2_client is required");
   }
@@ -268,6 +279,9 @@ Application::Application(Detector detector, AngleMapper angle_mapper,
   }
   if (mission_label_.empty()) {
     throw std::invalid_argument("mission_label is required");
+  }
+  if (summary_interval_ <= std::chrono::steady_clock::duration::zero()) {
+    throw std::invalid_argument("rate_summary_interval must be positive");
   }
 }
 
@@ -295,6 +309,12 @@ Application::process_one_frame_result_for(std::chrono::milliseconds timeout) {
 }
 
 FrameProcessingResult Application::process_frame(QueuedImage image) {
+  ++summary_frames_received_;
+  struct SummaryGuard {
+    Application &app;
+    ~SummaryGuard() { app.maybe_log_rate_summary(); }
+  } summary_guard{*this};
+
   const ams::iface::irmel::FrameHeader &header = image.header();
 
   if (header.getFormat() != ams::iface::irmel::PixelFormat::Mono ||
@@ -303,6 +323,7 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
                  "({}), expected Mono 8-bit",
                  static_cast<int>(header.getFormat()),
                  header.getBitsPerPixel());
+    ++summary_invalid_frames_;
     return {.valid_frame = false, .published_measurements = 0U};
   }
 
@@ -316,11 +337,13 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
           static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
     spdlog::warn("skipped frame with invalid dimensions {}x{}", frame_width,
                  frame_height);
+    ++summary_invalid_frames_;
     return {.valid_frame = false, .published_measurements = 0U};
   }
 
   if (image.buffer() == nullptr) {
     spdlog::warn("skipped frame with null IR MEL buffer");
+    ++summary_invalid_frames_;
     return {.valid_frame = false, .published_measurements = 0U};
   }
 
@@ -332,12 +355,14 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
     spdlog::warn(
         "skipped frame requiring {} bytes from IR MEL buffer sized {} bytes",
         required_bytes, buffer_size);
+    ++summary_invalid_frames_;
     return {.valid_frame = false, .published_measurements = 0U};
   }
 
   void *image_address = image.buffer()->getImageAddress();
   if (image_address == nullptr) {
     spdlog::warn("skipped frame with null IR MEL image address");
+    ++summary_invalid_frames_;
     return {.valid_frame = false, .published_measurements = 0U};
   }
 
@@ -351,12 +376,14 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
     return {.valid_frame = true, .published_measurements = 0U};
   }
 
+  summary_detections_ += static_cast<std::uint64_t>(targets.size());
   const std::string timestamp = current_uci_timestamp();
 
   const std::optional<nlohmann::json> position_report =
       c2_client_->latest_position_report();
   if (!position_report.has_value()) {
     log_detection_stats(targets, false, 0U);
+    ++summary_reports_dropped_;
     return {.valid_frame = true, .published_measurements = 0U};
   }
 
@@ -378,27 +405,50 @@ FrameProcessingResult Application::process_frame(QueuedImage image) {
                 "mission_label={} report_id={} measurements={}",
                 mission_uuid_, mission_label_, report_uuid,
                 measurements.size());
-  c2_client_->publish_observation_measurement_report(
-      make_los_observation_measurement_report(
-          mission_uuid_, mission_label_, report_uuid, timestamp,
-          schema_version_, *position_report, measurements));
+  try {
+    c2_client_->publish_observation_measurement_report(
+        make_los_observation_measurement_report(
+            mission_uuid_, mission_label_, report_uuid, timestamp,
+            schema_version_, *position_report, measurements));
+  } catch (...) {
+    ++summary_reports_dropped_;
+    throw;
+  }
   log_detection_stats(targets, true, measurements.size());
+  ++summary_reports_published_;
   return {.valid_frame = true, .published_measurements = measurements.size()};
+}
+
+void Application::maybe_log_rate_summary() {
+  const auto now = std::chrono::steady_clock::now();
+  const auto elapsed = now - summary_window_start_;
+  if (elapsed < summary_interval_) {
+    return;
+  }
+
+  const double interval_seconds =
+      std::chrono::duration<double>(elapsed).count();
+  spdlog::info("IR pipeline summary: frames_received={} invalid_frames={} "
+               "detections={} reports_published={} reports_dropped={} "
+               "interval_s={:.1f}",
+               summary_frames_received_, summary_invalid_frames_,
+               summary_detections_, summary_reports_published_,
+               summary_reports_dropped_, interval_seconds);
+
+  summary_frames_received_ = 0;
+  summary_invalid_frames_ = 0;
+  summary_detections_ = 0;
+  summary_reports_published_ = 0;
+  summary_reports_dropped_ = 0;
+  summary_window_start_ = now;
 }
 
 std::string Application::next_uuid(std::string_view prefix,
                                    std::string_view timestamp) {
-  boost::uuids::uuid ns_uuid = boost::uuids::ns::oid();
-  try {
-    boost::uuids::string_generator string_gen;
-    ns_uuid = string_gen(service_uuid_);
-  } catch (const std::exception &) {
-  }
-  boost::uuids::name_generator_sha1 uuid_v5_gen(ns_uuid);
   const std::string name =
       std::string(prefix) + "." + std::to_string(run_seed_) + "." +
       std::string(timestamp) + "." + std::to_string(id_counter_++);
-  return to_string(uuid_v5_gen(name));
+  return to_string(uuid_generator_(name));
 }
 
 std::string current_uci_timestamp() {

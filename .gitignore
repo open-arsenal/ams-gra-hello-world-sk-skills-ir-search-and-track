@@ -10,6 +10,8 @@ THIRD_PARTY_LICENSES.html
 ir-search-and-track-*-devkit/
 ir-search-and-track-*/
 sboms/
+sbom-*.cdx.json
+vcpkg_installed/
 debug-data/
 vendor/libs/libir_mel.so
 vendor/ams-interfaces/

@@ -6,7 +6,7 @@ The project uses CMake with vcpkg manifest mode. This keeps C++ dependency decla
 
 ## vcpkg pin
 
-The container build pins vcpkg with `VCPKG_REF=56bb2411609227288b70117ead2c47585ba07713`. Pinning the package manager source makes dependency resolution and container builds reproducible.
+The container build pins vcpkg with `VCPKG_REF=9e593bb18ea69cc5095e012465dcd675a822ed0d`. Pinning the package manager source makes dependency resolution and container builds reproducible.
 
 ## Detector algorithm
 

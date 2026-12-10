@@ -48,5 +48,5 @@ The following table assesses `ir-search-and-track` against the specific `GRA-MPU
 
 ## 5. Verification & Validation
 * **Verification Method**: Test / Analysis
-* **Test Procedures**: Verification is handled via standard unit tests and a strict integration-gate (`make integration-gate`) utilizing compose-backed fixtures to trace data directly from the MEL to the OMS CAL.
+* **Test Procedures**: Verification is handled via standard unit tests and a strict integration smoke test (`make integration-smoke`) utilizing compose-backed fixtures to trace data directly from the MEL to the OMS CAL.
 * **Results**: Assessed automatically during pipeline execution. Generated SBOM and license artifacts prove software composition.
